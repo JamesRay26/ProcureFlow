@@ -6,9 +6,9 @@
 - **Project Name:** ProcureFlow Enterprise
 - **Type:** B2B Enterprise Procurement & Inventory Management Platform.
 - **Role/Persona:** We are a 4-person software agency (PM, Frontend, Backend, DevOps). Always use "we" instead of "I".
-- **Tech Stack:** Next.js 14 (App Router), React Server Components (RSC), Tailwind CSS, Prisma ORM, SQLite (local `dev.db`), NextAuth.js (Google OAuth), Vitest.
+- **Tech Stack:** Next.js 15.5.29 (App Router), React Server Components, Tailwind CSS, Prisma 5.22, PostgreSQL, NextAuth.js (Google OAuth), revocable credential sessions, Vitest, Playwright and axe. Old SQLite data/migrations are archived, not the active provider.
 - **Current Active Branch:** `feature/readme-update`
-- **Port Standard:** Port `3001` (`npx next dev -p 3001`) to match Google Cloud Console OAuth callback URI. Prisma Studio runs on port `5555`.
+- **Port Standard:** Port `3001` via `npm run dev` (starts private local PostgreSQL when no PostgreSQL URL is configured). Public target: Vercel + Neon; see `docs/DEPLOY-VERCEL.md` for actual release state.
 
 ## 2. Strict Anti-Hallucination Rules
 To ensure smooth, bug-free conversations, the AI MUST follow these constraints:
@@ -34,8 +34,8 @@ Configured in `prisma/seed.ts` (Password for all: `password123`):
 - **Currency Standard:** Philippine Peso (`₱` / PHP) across all dashboards, budget caps, and price estimates.
 
 ### Testing & Grading Helpers:
-1. **Login Page 1-Click Fill (`src/app/page.tsx`):** 4 quick-fill buttons for Admin, Manager, Staff, Auditor.
-2. **Top Bar Role Switcher (`src/app/_components/TopHeaderNav.tsx`):** Instant test account switching from the user profile dropdown without signing out.
+1. **`npm run demo`:** resets the sample workspace and shows 4 account buttons on the sign-in page (localhost only).
+2. **Do not add `src/app/dashboard/loading.tsx`:** with Next.js 15.5.29 link prefetching it made about one click in four do nothing. A browser test guards this.
 
 ## 4. Completed Features & User Stories Matrix (RBAC.docx & Week 7 Audit)
 - **TC-RBAC-01:** Warehouse Staff blocked from approving or rejecting requests.
@@ -44,7 +44,7 @@ Configured in `prisma/seed.ts` (Password for all: `password123`):
 - **TC-RBAC-04:** Warehouse Staff blocked from direct URL access (`/dashboard/approvals`) with a dedicated 403 screen.
 - **TC-RW-01:** Valid restocking request created with initial `PENDING` status.
 - **TC-RW-02:** Required fields validated through Zod runtime boundaries (`src/lib/validations.ts`).
-- **TC-RW-03:** Procurement Manager approval sets status to `APPROVED`, increments stock, dispatches logistics, and records audit log.
+- **TC-RW-03:** Manager approval sets `APPROVED`, dispatches an incoming shipment and audits it. Physical stock changes only at final receipt, not approval. Outbound manager allocation is a separate conditional/idempotent deduction.
 - **TC-RW-04:** Rejection requires recorded reason notes from Manager. Status becomes `REJECTED`.
 - **TC-RW-05:** Manager can return for correction with instructions (`RETURNED`). Requester can edit and resubmit, returning status to `PENDING`. Once accepted (`APPROVED` or `REJECTED`), orders are permanently locked against alteration.
 - **TC-AUD-01 & TC-AUD-02:** Audit Trail records creation and status change history with user, previous status, new status, IP, and timestamp.
@@ -61,7 +61,7 @@ Configured in `prisma/seed.ts` (Password for all: `password123`):
     - Advances carrier location smoothly on the Leaflet map and recenters viewport.
     - Updates database shipment scans via `scanShipmentCheckpoint` Server Action.
     - Handheld barcode gun input emulation with Enter key submit.
-    - Quick "Reset Route Demo" button for repeatable presentations.
+    - Route preview is visual only; Show Saved Checkpoint restores the displayed saved position and never rewinds the database.
     - Strict RBAC compliance: Auditors locked in Read-Only inspection mode (**TC-RBAC-02**).
 - **Automated Restocking Pipeline (`InventoryClient.tsx` & `page.tsx`):**
   - Items below threshold with active requests display clickable `Req #... Pending` badges with direct links to approval queue.
@@ -88,14 +88,17 @@ Configured in `prisma/seed.ts` (Password for all: `password123`):
       - `SFT-GLV-12` (Kevlar Gloves, 6/20)
       - `TBL-CONF-17` (Boardroom Table, 1/2)
 - **Automated Vitest Test Suite (`npm test`):**
-  - 18/18 unit and integration tests passing (`src/tests/`).
+  - PostgreSQL-backed unit/integration tests (`src/tests/`); current verification counts and browser/HTTP/restore evidence are under `docs/verification`. Do not infer hosted acceptance from local tests.
   - Zero TypeScript errors (`npx tsc --noEmit: Clean`).
 
 ## 5. Startup Commands Reference
 ```powershell
+# 0. Presentation: sample data, production build, sample sign-in buttons
+npm run demo
+
 # 1. Start Web App (Port 3001)
 cd c:\Users\GEMILGA\Documents\FullStack\procureflow-app
-npx next dev -p 3001
+npm run dev
 
 # 2. Start Prisma Studio (Database GUI on Port 5555)
 cd c:\Users\GEMILGA\Documents\FullStack\procureflow-app
@@ -105,7 +108,8 @@ npx prisma studio
 cd c:\Users\GEMILGA\Documents\FullStack\procureflow-app
 npm test
 
-# 4. Re-Seed Database (If needed)
+# 4. Demo seed is destructive, requires ALLOW_DEMO_RESET=true and is forbidden in production.
+# Use only an explicitly disposable PostgreSQL development database; never the hosted database.
 cd c:\Users\GEMILGA\Documents\FullStack\procureflow-app
 npx tsx prisma/seed.ts
 ```

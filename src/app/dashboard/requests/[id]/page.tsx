@@ -1,57 +1,46 @@
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/session';
-import { redirect } from 'next/navigation';
-import { ChevronLeft, Truck, Package, CheckCircle2, AlertTriangle, Shield, RotateCcw } from 'lucide-react';
+import { notFound, redirect } from 'next/navigation';
+import { codeLabel, formatDate, formatDateTime, formatPeso, roleLabel } from '@/lib/format';
+import { ChevronLeft, Truck, Package, CheckCircle2, AlertTriangle, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
-import dynamic from 'next/dynamic';
+import TrackingMapClient from '@/app/_components/RequestTrackingMap';
 import EditRequestForm from './EditRequestForm';
 
-// Dynamically import the tracking map client component to avoid SSR window errors
-const TrackingMapClient = dynamic(() => import('@/app/_components/TrackingMapClient'), { 
-  ssr: false, 
-  loading: () => (
-    <div className="h-96 w-full bg-slate-100 dark:bg-slate-800 animate-pulse rounded-2xl flex items-center justify-center text-slate-400 text-sm font-bold">
-      Loading interactive logistics route...
-    </div>
-  )
-});
 
-export default async function RequestDetailsPage({ params }: { params: { id: string } }) {
+export default async function RequestDetailsPage({ params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   const user = await getCurrentUser();
-  if (!user || !user.organizationId) redirect('/');
+  if (!user) redirect('/');
+  if (!user.organizationId) redirect('/dashboard');
 
   const req = await prisma.request.findUnique({
     where: { id: params.id, organizationId: user.organizationId },
-    include: { item: true, requestedBy: true }
+    include: { item: true, requestedBy: true, reviewedBy: { select: { name: true } }, scans: { include: { scannedBy: { select: { name: true } } }, orderBy: { scannedAt: 'asc' } } }
   });
 
-  if (!req) {
-    return (
-      <div className="p-12 text-center text-slate-500">
-        <Package className="w-12 h-12 mx-auto text-slate-300 mb-3" />
-        <h3 className="text-lg font-bold text-slate-700">Request Not Found</h3>
-        <Link href="/dashboard/requests" className="text-sm font-bold text-blue-600 hover:underline mt-2 inline-block">
-          Return to requests list
-        </Link>
-      </div>
-    );
-  }
+  if (!req) notFound();
+
+  const history = await prisma.auditLog.findMany({
+    where: { organizationId: user.organizationId, requestId: req.id },
+    include: { user: { select: { name: true, role: true } } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
 
   // Determine if it can be edited:
   // User Story / Requirements: "when the request is not yet approved the requestor should be able to edit the order, but once accepted it will automatically cannot be altered."
-  // TC-RW-05: When returned for correction, requester can correct and resubmit
-  // TC-RBAC-02: Auditor has read-only access (cannot edit)
+  // A returned request can be corrected and resubmitted. Auditors can never edit.
   const isAuditor = user.role === 'AUDITOR';
   const isReturned = req.status === 'RETURNED';
   const isPending = req.status === 'PENDING';
-  const canEdit = (isPending || isReturned) && !isAuditor;
+  const canEdit = (isPending || isReturned) && !isAuditor && req.requestedById === user.id;
   const isApproved = req.status === 'APPROVED';
 
   return (
     <>
       {/* Back button */}
       <div className="mb-6">
-        <Link href="/dashboard/requests" className="inline-flex items-center text-sm font-bold text-slate-500 hover:text-blue-600 transition-colors">
+        <Link href="/dashboard/requests" className="inline-flex items-center text-sm font-bold text-slate-600 dark:text-slate-400 hover:text-blue-600 transition-colors">
           <ChevronLeft className="w-4 h-4 mr-1" /> Back to All Requests
         </Link>
       </div>
@@ -63,12 +52,12 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
             <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2.5 py-1 rounded-md">
               #{req.id.slice(0, 8).toUpperCase()}
             </span>
-            <span className="text-xs font-bold text-slate-400">
-              Submitted {new Date(req.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-400">
+              Submitted {formatDate(req.createdAt)}
             </span>
           </div>
           <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white mt-1">
-            Restocking Request Details
+            Restocking request
           </h2>
         </div>
 
@@ -78,32 +67,26 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
           req.status === 'RETURNED' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800' :
           'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800'
         }`}>
-          Status: {req.status === 'RETURNED' ? 'RETURNED FOR CORRECTION' : req.status}
+          {req.status === 'RETURNED' ? 'Returned for correction' : req.status === 'PENDING' ? 'Pending approval' : codeLabel(req.status)}
         </span>
       </div>
 
       {/* Manager Feedback Notice (If Returned or Rejected) */}
       {req.reviewNotes && (
         <div className={`mb-8 p-5 rounded-2xl border ${
-          isReturned 
+          isApproved
+            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-300'
+            : isReturned 
             ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-300'
             : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-900 dark:text-red-300'
         }`}>
           <div className="flex items-center gap-2 mb-1.5 font-extrabold text-sm">
-            {isReturned ? <RotateCcw className="w-5 h-5 text-amber-600" /> : <AlertTriangle className="w-5 h-5 text-red-600" />}
-            <span>{isReturned ? 'Manager Revision Instructions (TC-RW-05):' : 'Rejection Reason (TC-RW-04):'}</span>
+            {isApproved ? <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400" /> : isReturned ? <RotateCcw className="w-5 h-5 text-amber-700 dark:text-amber-400" /> : <AlertTriangle className="w-5 h-5 text-red-700 dark:text-red-400" />}
+            <span>{isApproved ? 'Approval notes' : isReturned ? 'Correction requested' : 'Rejection reason'}</span>
           </div>
           <p className="text-sm font-medium pl-7">
             &ldquo;{req.reviewNotes}&rdquo;
           </p>
-        </div>
-      )}
-
-      {/* Auditor Read-Only Notice */}
-      {isAuditor && (
-        <div className="mb-8 p-4 bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900 rounded-2xl flex items-center gap-3 text-purple-800 dark:text-purple-300 text-xs font-bold shadow-sm">
-          <Shield className="w-5 h-5 shrink-0" />
-          <span>TC-RBAC-02 Compliance: Auditor logged in with read-only privileges. Creation and editing controls are disabled.</span>
         </div>
       )}
 
@@ -112,34 +95,45 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
             <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-5 flex items-center gap-2">
-              <Package className="w-5 h-5 text-blue-600" />
-              Item Information
+              <Package className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              Item
             </h3>
             
             <div className="p-4 bg-slate-50 dark:bg-slate-900/70 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3">
               <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Item Name</p>
+                <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Item Name</p>
                 <p className="font-extrabold text-base text-slate-900 dark:text-slate-100">{req.item.name}</p>
               </div>
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800">
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">SKU</p>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">SKU</p>
                   <p className="font-bold text-sm text-slate-800 dark:text-slate-200 font-mono">{req.item.sku}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Category</p>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Category</p>
                   <p className="font-bold text-sm text-slate-800 dark:text-slate-200">{req.item.category}</p>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800">
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Target Warehouse</p>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Warehouse</p>
                   <p className="font-bold text-sm text-slate-800 dark:text-slate-200">{req.item.warehouse}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Requested By</p>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Requested By</p>
                   <p className="font-bold text-sm text-slate-800 dark:text-slate-200">{req.requestedBy.name}</p>
                 </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                <div>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Estimated cost</p>
+                  <p className="font-bold text-sm text-slate-800 dark:text-slate-200">{req.item.unitCost === null ? 'Unit cost not set' : formatPeso(Number(req.item.unitCost) * req.quantity)}</p>
+                </div>
+                {req.reviewedAt && <div>
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Decided by</p>
+                  <p className="font-bold text-sm text-slate-800 dark:text-slate-200">{req.reviewedBy?.name || 'Former member'}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">{formatDateTime(req.reviewedAt)}</p>
+                </div>}
               </div>
             </div>
 
@@ -153,7 +147,7 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
                         ? 'text-amber-800 bg-amber-50 dark:bg-amber-900/40 dark:text-amber-300'
                         : 'text-blue-700 bg-blue-50 dark:bg-blue-900/40 dark:text-blue-300'
                     }`}>
-                      {isReturned ? 'Returned for Revision: Requester can correct and resubmit (TC-RW-05)' : 'Order Pending: Editable by Requester'}
+                      {isReturned ? 'Make the correction below, then resubmit' : 'You can edit this until a manager decides'}
                     </span>
                   </div>
                   <EditRequestForm 
@@ -168,17 +162,17 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
                 <div className="space-y-4">
                   <div className="p-3.5 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div>
-                      <p className="text-xs text-slate-500 font-bold">
+                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">
                         {isApproved ? 'Approved Quantity' : 'Requested Quantity'}
                       </p>
                       <p className="text-xl font-extrabold text-slate-900 dark:text-white">{req.quantity} units</p>
                     </div>
                     <div>
-                      <p className="text-xs text-slate-500 font-bold">Priority Level</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">Priority Level</p>
                       <span className={`inline-block px-2.5 py-1 rounded-md text-xs font-bold ${
-                        req.priority === 'High' ? 'bg-red-50 text-red-600' :
-                        req.priority === 'Medium' ? 'bg-amber-50 text-amber-600' :
-                        'bg-emerald-50 text-emerald-600'
+                        req.priority === 'High' ? 'bg-red-50 text-red-700 dark:text-red-400' :
+                        req.priority === 'Medium' ? 'bg-amber-50 text-amber-700 dark:text-amber-400' :
+                        'bg-emerald-50 text-emerald-700 dark:text-emerald-400'
                       }`}>
                         {req.priority}
                       </span>
@@ -186,7 +180,7 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
                   </div>
 
                   <div>
-                    <p className="text-xs text-slate-500 font-bold mb-1">Justification / Request Notes</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold mb-1">Justification / Request Notes</p>
                     <p className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                       {req.justification || "No justification provided."}
                     </p>
@@ -194,19 +188,34 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
 
                   {/* Permanently Locked Notice */}
                   <div className="p-4 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-300 rounded-xl text-xs font-bold border border-blue-200 dark:border-blue-900 flex items-center gap-2.5 shadow-sm">
-                    <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0" />
+                    <CheckCircle2 className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span>
                       {isApproved 
-                        ? 'Order is locked. Once accepted by management, order specifications cannot be altered to preserve audit compliance.'
+                        ? 'Approved requests are locked so the audit trail stays accurate.'
                         : req.status === 'REJECTED'
-                        ? 'Order is finalized and rejected. Locked against modifications.'
-                        : 'Read-only access. You do not have permission to edit this request.'}
+                        ? 'Rejected requests are locked. Submit a new request if the need remains.'
+                        : 'Only the person who submitted this request can edit it.'}
                     </span>
                   </div>
                 </div>
               )}
             </div>
           </div>
+
+          <section aria-label="Request history" className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
+            <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-4">History</h3>
+            {history.length === 0 ? <p className="text-sm text-slate-600 dark:text-slate-400">No recorded events.</p> : (
+              <ol className="space-y-4">
+                {history.map(event => (
+                  <li key={event.id} className="border-l-2 border-slate-200 dark:border-slate-700 pl-4">
+                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{codeLabel(event.actionType)}</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 mt-0.5 break-words">{event.description}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{event.user.name}, {roleLabel(event.user.role)}. {formatDateTime(event.createdAt)}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         </div>
 
         {/* Right Column: Interactive E-Commerce Parcel Tracking & Stock Anticipation (7 cols) */}
@@ -220,23 +229,25 @@ export default async function RequestDetailsPage({ params }: { params: { id: str
               currentStock={req.item.stock}
               threshold={req.item.threshold}
               warehouseName={req.item.warehouse}
-              isApproved={isApproved}
-              initialCheckpoint={req.currentCheckpoint || 1}
+              currentCheckpoint={req.currentCheckpoint}
+              estimatedArrival={req.estimatedArrival?.toISOString() ?? null}
+              approvedAt={req.reviewedAt?.toISOString() ?? null}
+              scans={req.scans.map(scan => ({ checkpointStep: scan.checkpointStep, scannedAt: scan.scannedAt.toISOString(), scannedBy: scan.scannedBy.name }))}
               userRole={user.role}
             />
           ) : (
             <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center shadow-sm">
-              <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-4">
+              <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto mb-4">
                 <Truck className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                {isReturned ? 'Logistics Route Paused (Returned for Revision)' : 'Tracking En Route Pending'}
+                {req.status === 'REJECTED' ? 'No shipment for this request' : 'Tracking starts after approval'}
               </h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-2">
-                This restocking request is currently <strong className="text-slate-800 dark:text-slate-200">{req.status}</strong>. 
-                {isReturned 
-                  ? ' The requester must correct the request and resubmit it before the procurement manager can approve dispatch.' 
-                  : ' Once approved by the procurement manager, the automated logistics carrier will dispatch and generate live route tracking with checkpoints, vehicle coordinates, and ETA anticipation.'}
+              <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto mt-2">
+                {isReturned
+                  ? 'The requester needs to correct and resubmit this request before a manager can approve it.'
+                  : req.status === 'REJECTED' ? 'Rejected requests are not ordered or shipped.'
+                  : 'Once a Procurement Manager approves the request, its route, checkpoints and expected arrival appear here.'}
               </p>
             </div>
           )}

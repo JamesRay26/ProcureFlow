@@ -1,478 +1,182 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../lib/prisma';
-import { 
-  inventoryItemSchema, 
-  requestCreationSchema, 
-  requestUpdateSchema,
-  approvalActionSchema 
-} from '../lib/validations';
 
-describe('RBAC & Restocking Workflow User Stories (RBAC.docx)', () => {
-  let orgId: string;
-  let adminUserId: string;
-  let managerUserId: string;
-  let staffUserId: string;
-  let auditorUserId: string;
-  let testItemId: string;
+/**
+ * The 17 acceptance cases from RBAC.docx / test_cases.xlsx, run against the real
+ * server actions and a real PostgreSQL database. Only the sign-in cookie and the
+ * client IP are substituted, so each case exercises the code users actually run.
+ */
+const context = vi.hoisted(() => ({ email: '', failure: false }));
+vi.mock('@/lib/session', async () => {
+  const { default: db } = await import('../lib/prisma');
+  return {
+    getCurrentUser: () => db.user.findUnique({ where: { email: context.email } }),
+    // Runs inside each transaction, after the first write: a realistic mid-transaction failure.
+    getIpAddress: async () => { if (context.failure) throw new Error('connection to database lost at 10.0.0.5'); return '203.0.113.7'; },
+  };
+});
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+import {
+  allocateInventoryForClient, autoRestockItemForClient, createInventoryItemForClient, createRequestForClient, decideRequestForClient,
+  scanShipmentCheckpointForClient, updateInventoryItemForClient, updateRequestDetailsForClient,
+} from '../app/actions';
+
+const as = (role: 'admin' | 'manager' | 'staff' | 'auditor') => { context.email = `${role}@procureflow.com`; };
+const form = (values: Record<string, string>) => { const data = new FormData(); for (const [key, value] of Object.entries(values)) data.set(key, value); return data; };
+const failed = (result: { ok: boolean; error?: string }) => { expect(result.ok).toBe(false); return result.error ?? ''; };
+
+describe('Acceptance cases (RBAC.docx)', () => {
+  let orgId: string; let itemId: string; let staffId: string; let managerId: string;
+  const pending = (quantity = 10) => prisma.request.create({ data: { quantity, priority: 'Medium', justification: 'Acceptance case', itemId, requestedById: staffId, organizationId: orgId } });
+  const find = (id: string) => prisma.request.findUniqueOrThrow({ where: { id } });
+  const stock = async () => (await prisma.inventoryItem.findUniqueOrThrow({ where: { id: itemId } })).stock;
+  const logs = (requestId: string, actionType: string) => prisma.auditLog.findMany({ where: { requestId, actionType }, orderBy: { createdAt: 'desc' } });
+  const fields = (over: Record<string, string> = {}) => form({ itemId, quantity: '50', priority: 'High', justification: 'Current stock is below reorder level.', ...over });
 
   beforeAll(async () => {
-    // Ensure Organization exists
-    const org = await prisma.organization.upsert({
-      where: { id: '1d07f8fe-0697-4f63-9d89-6af7e775724b' },
-      update: {},
-      create: {
-        id: '1d07f8fe-0697-4f63-9d89-6af7e775724b',
-        name: 'ProcureFlow Enterprise',
-      },
-    });
-    orgId = org.id;
+    const staff = await prisma.user.findUniqueOrThrow({ where: { email: 'staff@procureflow.com' } });
+    staffId = staff.id; orgId = staff.organizationId!;
+    managerId = (await prisma.user.findUniqueOrThrow({ where: { email: 'manager@procureflow.com' } })).id;
+    itemId = (await prisma.inventoryItem.create({ data: { sku: `ACC-${Date.now()}`, name: 'Acceptance item', category: 'Test', stock: 100, maxStock: 500, threshold: 20, warehouse: 'Acceptance warehouse', organizationId: orgId } })).id;
+  });
+  beforeEach(async () => { context.failure = false; await prisma.inventoryItem.update({ where: { id: itemId }, data: { stock: 100 } }); });
 
-    // Fetch or verify test accounts
-    const admin = await prisma.user.findUnique({ where: { email: 'admin@procureflow.com' } });
-    const manager = await prisma.user.findUnique({ where: { email: 'manager@procureflow.com' } });
-    const staff = await prisma.user.findUnique({ where: { email: 'staff@procureflow.com' } });
-    const auditor = await prisma.user.findUnique({ where: { email: 'auditor@procureflow.com' } });
-
-    if (admin) adminUserId = admin.id;
-    if (manager) managerUserId = manager.id;
-    if (staff) staffUserId = staff.id;
-    if (auditor) auditorUserId = auditor.id;
-
-    // Ensure a test item exists
-    const item = await prisma.inventoryItem.upsert({
-      where: {
-        sku_organizationId: {
-          sku: 'TEST-KEY-001',
-          organizationId: orgId,
-        },
-      },
-      update: { stock: 100 },
-      create: {
-        sku: 'TEST-KEY-001',
-        name: 'Test Mechanical Keyboard',
-        category: 'Hardware',
-        stock: 100,
-        maxStock: 200,
-        threshold: 20,
-        warehouse: 'Digos City Central HQ',
-        organizationId: orgId,
-      },
-    });
-    testItemId = item.id;
+  it('TC-RBAC-01: warehouse staff cannot approve or reject', async () => {
+    const request = await pending(); as('staff');
+    for (const decision of ['approve', 'reject', 'return'] as const) expect(failed(await decideRequestForClient(decision, request.id, 'reason'))).toMatch(/Warehouse Staff/);
+    expect((await find(request.id)).status).toBe('PENDING');
+  });
+  it('TC-RBAC-02: an auditor cannot create, edit, decide, allocate, scan or restock', async () => {
+    const request = await pending(); as('auditor');
+    const before = await prisma.request.count();
+    const results = [
+      await createRequestForClient(fields()), await updateRequestDetailsForClient(request.id, 1, 'Low', 'x'),
+      await decideRequestForClient('approve', request.id, ''), await allocateInventoryForClient({ itemId, quantity: 1, idempotencyKey: crypto.randomUUID() }),
+      await scanShipmentCheckpointForClient({ requestId: request.id, checkpointStep: 2 }), await autoRestockItemForClient(itemId),
+      await createInventoryItemForClient(form({ name: 'x', sku: 'x', category: 'x', warehouse: 'x' })), await updateInventoryItemForClient(itemId, form({ name: 'x' })),
+    ];
+    for (const result of results) expect(failed(result)).toMatch(/read-only|Only Procurement Managers/);
+    expect(await prisma.request.count()).toBe(before); expect(await stock()).toBe(100); expect(await find(request.id)).toEqual(request);
+  });
+  it('TC-RBAC-03: an administrator is not automatically an approver', async () => {
+    const request = await pending(); as('admin');
+    expect(failed(await decideRequestForClient('approve', request.id, ''))).toMatch(/Administrator role does not have/);
+    expect((await find(request.id)).status).toBe('PENDING');
+  });
+  it('TC-RBAC-04: a direct call to the approval endpoint is denied and changes nothing', async () => {
+    const request = await pending(); as('staff');
+    expect((await decideRequestForClient('approve', request.id, '')).ok).toBe(false);
+    expect(await find(request.id)).toEqual(request); expect(await logs(request.id, 'APPROVAL')).toHaveLength(0);
   });
 
-  // ==========================================
-  // RBAC TEST CASES
-  // ==========================================
-
-  it('TC-RBAC-01: Prevent Warehouse Staff from Approving or Rejecting Requests', async () => {
-    // GIVEN a Warehouse Staff user is logged in and a Pending Approval request exists
-    const testReq = await prisma.request.create({
-      data: {
-        quantity: 10,
-        priority: 'Medium',
-        justification: 'Testing staff denial',
-        status: 'PENDING',
-        itemId: testItemId,
-        requestedById: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    // Simulated permission check as in approveRequest / rejectRequest
-    const staffUser = await prisma.user.findUnique({ where: { id: staffUserId } });
-    expect(staffUser?.role).toBe('WAREHOUSE_STAFF');
-
-    const canStaffApprove = staffUser?.role === 'PROCUREMENT_MANAGER';
-    expect(canStaffApprove).toBe(false);
-
-    // Request status remains unchanged
-    const currentReq = await prisma.request.findUnique({ where: { id: testReq.id } });
-    expect(currentReq?.status).toBe('PENDING');
-
-    // Clean up
-    await prisma.request.delete({ where: { id: testReq.id } });
+  it('TC-RW-01 and TC-AUD-01: a valid request is saved as pending with an audit entry', async () => {
+    as('staff'); const marker = `Reorder ${crypto.randomUUID()}`;
+    expect((await createRequestForClient(fields({ justification: marker }))).ok).toBe(true);
+    const saved = await prisma.request.findFirstOrThrow({ where: { justification: marker } });
+    expect(saved).toMatchObject({ quantity: 50, priority: 'High', status: 'PENDING', requestedById: staffId, itemId });
+    const [entry] = await logs(saved.id, 'CREATION');
+    expect(entry).toMatchObject({ userId: staffId, requestId: saved.id, ipAddress: '203.0.113.7' }); expect(entry.description).toContain('PENDING');
+  });
+  it('TC-RW-02: missing fields are rejected with a message and nothing is created', async () => {
+    as('staff'); const before = await prisma.request.count();
+    expect((await createRequestForClient(fields({ quantity: '' }))).ok).toBe(false);
+    expect(failed(await createRequestForClient(fields({ quantity: '0' })))).toContain('Quantity must be at least 1');
+    expect((await createRequestForClient(fields({ justification: '' }))).ok).toBe(false);
+    expect(await prisma.request.count()).toBe(before);
+  });
+  it('TC-RW-03 and TC-AUD-02: approval records the manager, time and status change', async () => {
+    const request = await pending(); as('manager'); const start = Date.now();
+    expect((await decideRequestForClient('approve', request.id, 'Go ahead')).ok).toBe(true);
+    const saved = await find(request.id);
+    expect(saved).toMatchObject({ status: 'APPROVED', reviewedById: managerId, reviewNotes: 'Go ahead', currentCheckpoint: 1, shippingStatus: 'SHIPPED' });
+    expect(saved.reviewedAt!.getTime()).toBeGreaterThanOrEqual(start - 1000);
+    const [entry] = await logs(request.id, 'APPROVAL');
+    expect(entry.userId).toBe(managerId); expect(entry.description).toContain('PENDING -> APPROVED');
+    expect(await stock()).toBe(100); // Stock rises on receipt, not on approval.
+  });
+  it('TC-RW-04: rejection needs a reason and records it', async () => {
+    const request = await pending(); as('manager');
+    expect(failed(await decideRequestForClient('reject', request.id, '  '))).toContain('reason is required');
+    expect((await decideRequestForClient('reject', request.id, 'Exceeds current requirement')).ok).toBe(true);
+    expect(await find(request.id)).toMatchObject({ status: 'REJECTED', reviewNotes: 'Exceeds current requirement', reviewedById: managerId });
+    expect((await logs(request.id, 'REJECTION'))[0].description).toContain('PENDING -> REJECTED');
+  });
+  it('TC-RW-05: a returned request is corrected and goes back to pending', async () => {
+    const request = await pending(100); as('manager');
+    expect((await decideRequestForClient('return', request.id, 'Reduce requested quantity to 50.')).ok).toBe(true);
+    expect(await find(request.id)).toMatchObject({ status: 'RETURNED', reviewNotes: 'Reduce requested quantity to 50.' });
+    as('staff'); expect((await updateRequestDetailsForClient(request.id, 50, 'Medium', 'Corrected')).ok).toBe(true);
+    expect(await find(request.id)).toMatchObject({ status: 'PENDING', quantity: 50, reviewedById: null });
+    expect(await logs(request.id, 'RESUBMISSION')).toHaveLength(1);
+  });
+  it('TC-AUD-03: the database itself refuses to change or delete audit records', async () => {
+    const entry = await prisma.auditLog.findFirstOrThrow();
+    await expect(prisma.auditLog.update({ where: { id: entry.id }, data: { description: 'tampered' } })).rejects.toThrow('append-only');
+    await expect(prisma.auditLog.delete({ where: { id: entry.id } })).rejects.toThrow('append-only');
+    expect(await prisma.auditLog.findUniqueOrThrow({ where: { id: entry.id } })).toEqual(entry);
   });
 
-  it('TC-RBAC-02: Verify Auditor Has Read-Only Access', async () => {
-    const auditorUser = await prisma.user.findUnique({ where: { id: auditorUserId } });
-    expect(auditorUser?.role).toBe('AUDITOR');
-
-    // Auditor can view records
-    const items = await prisma.inventoryItem.findMany({ where: { organizationId: orgId } });
-    expect(items.length).toBeGreaterThan(0);
-
-    // Auditor cannot mutate records (simulated Server Action assertNotAuditor)
-    const assertNotAuditor = (role: string) => {
-      if (role === 'AUDITOR') {
-        throw new Error('Forbidden: Auditors have read-only access (TC-RBAC-02)');
-      }
-    };
-
-    expect(() => assertNotAuditor(auditorUser!.role)).toThrow('Forbidden: Auditors have read-only access (TC-RBAC-02)');
+  it('TC-TXN-01: simultaneous allocations of 80 and 50 from 100 never over-allocate', async () => {
+    as('manager');
+    const results = await Promise.all([80, 50].map(quantity => allocateInventoryForClient({ itemId, quantity, idempotencyKey: crypto.randomUUID() })));
+    expect(results.filter(result => result.ok)).toHaveLength(1); expect([20, 50]).toContain(await stock());
+  });
+  it('TC-TXN-02: simultaneous allocations of 40 and 30 both succeed and leave 30', async () => {
+    as('manager');
+    const results = await Promise.all([40, 30].map(quantity => allocateInventoryForClient({ itemId, quantity, idempotencyKey: crypto.randomUUID() })));
+    expect(results.every(result => result.ok)).toBe(true); expect(await stock()).toBe(30);
+  });
+  it('TC-TXN-03: repeating the same allocation deducts stock once', async () => {
+    as('manager'); const input = { itemId, quantity: 20, idempotencyKey: crypto.randomUUID() };
+    const first = await allocateInventoryForClient(input); expect(await allocateInventoryForClient(input)).toEqual(first);
+    expect(await stock()).toBe(80); expect(await prisma.inventoryAllocation.count({ where: { idempotencyKey: input.idempotencyKey } })).toBe(1);
   });
 
-  it('TC-RBAC-03: Restrict Administrator Based on Assigned Permissions (Separation of Duties)', async () => {
-    const adminUser = await prisma.user.findUnique({ where: { id: adminUserId } });
-    expect(adminUser?.role).toBe('ADMIN');
-
-    // Restocking approvals require Procurement Manager
-    const canAdminApprove = (role: string) => {
-      if (role === 'ADMIN' || role === 'SYSTEM_ADMIN') {
-        throw new Error('Forbidden: Administrator role does not have Approve Request permission (TC-RBAC-03: Separation of Duties).');
-      }
-      return true;
-    };
-
-    expect(() => canAdminApprove(adminUser!.role)).toThrow(
-      'Forbidden: Administrator role does not have Approve Request permission'
-    );
+  it('TC-ERR-01: a failure while saving a request stores nothing, hides internals and allows a retry', async () => {
+    as('staff'); const marker = `Retry ${crypto.randomUUID()}`; context.failure = true;
+    const message = failed(await createRequestForClient(fields({ justification: marker })));
+    expect(message).toContain('nothing was saved'); expect(message).not.toContain('10.0.0.5');
+    expect(await prisma.request.count({ where: { justification: marker } })).toBe(0);
+    context.failure = false; expect((await createRequestForClient(fields({ justification: marker }))).ok).toBe(true);
+    expect(await prisma.request.count({ where: { justification: marker } })).toBe(1);
   });
-
-  it('TC-RBAC-04: Block Unauthorized Direct API or URL Access for Warehouse Staff', async () => {
-    const staffUser = await prisma.user.findUnique({ where: { id: staffUserId } });
-    expect(staffUser?.role).toBe('WAREHOUSE_STAFF');
-
-    // Approvals route guard logic
-    const isRouteAuthorized = (role: string, path: string) => {
-      if (path.startsWith('/dashboard/approvals') && role === 'WAREHOUSE_STAFF') {
-        return false;
-      }
-      return true;
-    };
-
-    expect(isRouteAuthorized(staffUser!.role, '/dashboard/approvals')).toBe(false);
+  it('TC-ERR-02: a failure midway through an allocation restores stock', async () => {
+    as('manager'); context.failure = true; const idempotencyKey = crypto.randomUUID();
+    expect((await allocateInventoryForClient({ itemId, quantity: 30, idempotencyKey })).ok).toBe(false);
+    expect(await stock()).toBe(100); expect(await prisma.inventoryAllocation.count({ where: { idempotencyKey } })).toBe(0);
   });
+});
 
-  // ==========================================
-  // RESTOCKING WORKFLOW TEST CASES
-  // ==========================================
-
-  it('TC-RW-01: Create a Valid Restocking Request with PENDING Status', async () => {
-    const req = await prisma.request.create({
-      data: {
-        quantity: 15,
-        priority: 'High',
-        justification: 'Critical inventory replenishment',
-        status: 'PENDING',
-        itemId: testItemId,
-        requestedById: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    expect(req.id).toBeDefined();
-    expect(req.status).toBe('PENDING');
-    expect(req.quantity).toBe(15);
-
-    // Clean up
-    await prisma.request.delete({ where: { id: req.id } });
+describe('Inventory maintenance', () => {
+  let item: { id: string; sku: string };
+  const details = (over: Record<string, string> = {}) => form({ name: 'Maintained item', category: 'Test', stock: '40', originalStock: '40', maxStock: '100', threshold: '10', warehouse: 'Bay 1', unitCost: '1250.50', ...over });
+  beforeAll(async () => {
+    as('staff'); context.failure = false;
+    const sku = `MNT-${Date.now()}`;
+    expect((await createInventoryItemForClient(form({ name: 'Maintained item', sku, category: 'Test', stock: '40', maxStock: '100', threshold: '10', warehouse: 'Bay 1', unitCost: '' }))).ok).toBe(true);
+    item = await prisma.inventoryItem.findFirstOrThrow({ where: { sku } });
   });
-
-  it('TC-RW-02: Validate Required Restocking Request Fields (Zod Schema)', () => {
-    // Blank/Invalid quantity
-    const invalidPayload = {
-      itemId: testItemId,
-      quantity: 0, // Must be >= 1
-      priority: 'High',
-    };
-
-    const result = requestCreationSchema.safeParse(invalidPayload);
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      const messages = result.error.issues?.map(i => i.message) || [];
-      expect(messages.some(m => m.includes('Quantity must be at least 1'))).toBe(true);
-    }
-
-    // Valid payload
-    const validPayload = {
-      itemId: testItemId,
-      quantity: 25,
-      priority: 'Medium' as const,
-      justification: 'Quarterly restock',
-    };
-    const validResult = requestCreationSchema.safeParse(validPayload);
-    expect(validResult.success).toBe(true);
+  it('explains a duplicate SKU instead of failing silently', async () => {
+    as('staff'); expect(failed(await createInventoryItemForClient(details({ sku: item.sku })))).toContain('already in use');
   });
-
-  it('TC-RW-03: Approve a Pending Restocking Request and Dispatch Logistics', async () => {
-    const req = await prisma.request.create({
-      data: {
-        quantity: 10,
-        priority: 'High',
-        status: 'PENDING',
-        itemId: testItemId,
-        requestedById: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    // Manager approval transaction
-    const initialItem = await prisma.inventoryItem.findUnique({ where: { id: testItemId } });
-    const initialStock = initialItem!.stock;
-
-    await prisma.$transaction([
-      prisma.request.update({
-        where: { id: req.id },
-        data: {
-          status: 'APPROVED',
-          shippingStatus: 'IN_TRANSIT',
-          reviewNotes: 'Approved for Digos City HQ replenishment',
-        },
-      }),
-      prisma.inventoryItem.update({
-        where: { id: testItemId },
-        data: { stock: { increment: 10 } },
-      }),
-      prisma.auditLog.create({
-        data: {
-          actionType: 'APPROVAL',
-          description: `Approved request for 10 units. Status: PENDING -> APPROVED`,
-          requestId: req.id,
-          userId: managerUserId,
-          organizationId: orgId,
-        },
-      }),
-    ]);
-
-    const updatedReq = await prisma.request.findUnique({ where: { id: req.id } });
-    const updatedItem = await prisma.inventoryItem.findUnique({ where: { id: testItemId } });
-
-    expect(updatedReq?.status).toBe('APPROVED');
-    expect(updatedReq?.shippingStatus).toBe('IN_TRANSIT');
-    expect(updatedItem?.stock).toBe(initialStock + 10);
-
-    // Clean up
-    await prisma.auditLog.deleteMany({ where: { requestId: req.id } });
-    await prisma.request.delete({ where: { id: req.id } });
+  it('lets managers edit details, not staff, and audits the change', async () => {
+    as('staff'); expect(failed(await updateInventoryItemForClient(item.id, details()))).toContain('Only Procurement Managers');
+    as('manager'); expect((await updateInventoryItemForClient(item.id, details())).ok).toBe(true);
+    expect(Number((await prisma.inventoryItem.findUniqueOrThrow({ where: { id: item.id } })).unitCost)).toBe(1250.5);
+    expect(await prisma.auditLog.count({ where: { actionType: 'ITEM_UPDATE', description: { contains: item.sku } } })).toBe(1);
+    expect(failed(await updateInventoryItemForClient(item.id, details()))).toContain('Nothing was changed');
   });
-
-  it('TC-RW-04: Reject a Pending Restocking Request with Required Reason', async () => {
-    const req = await prisma.request.create({
-      data: {
-        quantity: 50,
-        priority: 'Low',
-        status: 'PENDING',
-        itemId: testItemId,
-        requestedById: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    const rejectionReason = 'Surplus exceeds storage threshold in Digos City HQ';
-
-    // Must have a reason (validation)
-    expect(rejectionReason.trim().length).toBeGreaterThan(0);
-
-    await prisma.$transaction([
-      prisma.request.update({
-        where: { id: req.id },
-        data: {
-          status: 'REJECTED',
-          reviewNotes: rejectionReason,
-        },
-      }),
-      prisma.auditLog.create({
-        data: {
-          actionType: 'REJECTION',
-          description: `Rejected: ${rejectionReason}`,
-          requestId: req.id,
-          userId: managerUserId,
-          organizationId: orgId,
-        },
-      }),
-    ]);
-
-    const updatedReq = await prisma.request.findUnique({ where: { id: req.id } });
-    expect(updatedReq?.status).toBe('REJECTED');
-    expect(updatedReq?.reviewNotes).toBe(rejectionReason);
-
-    // Clean up
-    await prisma.auditLog.deleteMany({ where: { requestId: req.id } });
-    await prisma.request.delete({ where: { id: req.id } });
+  it('requires a reason for stock adjustments and detects a stale form', async () => {
+    as('manager');
+    expect(failed(await updateInventoryItemForClient(item.id, details({ stock: '38' })))).toContain('reason');
+    expect(failed(await updateInventoryItemForClient(item.id, details({ stock: '38', originalStock: '41', stockReason: 'count' })))).toContain('while you were editing');
+    expect(failed(await updateInventoryItemForClient(item.id, details({ stock: '101', stockReason: 'count' })))).toContain('maximum capacity');
+    expect((await updateInventoryItemForClient(item.id, details({ stock: '38', stockReason: 'Two damaged' }))).ok).toBe(true);
+    const entry = await prisma.auditLog.findFirstOrThrow({ where: { actionType: 'STOCK_ADJUSTMENT', description: { contains: item.sku } } });
+    expect(entry.description).toContain('40 -> 38'); expect(entry.description).toContain('Two damaged');
   });
-
-  it('TC-RW-05: Return a Request for Correction and Requester Resubmission', async () => {
-    const req = await prisma.request.create({
-      data: {
-        quantity: 40,
-        priority: 'Medium',
-        status: 'PENDING',
-        itemId: testItemId,
-        requestedById: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    // Step 1: Manager returns request for correction
-    const managerNotes = 'Please reduce requested units from 40 to 15';
-    await prisma.request.update({
-      where: { id: req.id },
-      data: {
-        status: 'RETURNED',
-        reviewNotes: managerNotes,
-      },
-    });
-
-    const returnedReq = await prisma.request.findUnique({ where: { id: req.id } });
-    expect(returnedReq?.status).toBe('RETURNED');
-    expect(returnedReq?.reviewNotes).toBe(managerNotes);
-
-    // Step 2: Requester corrects and resubmits -> Returns to PENDING
-    await prisma.request.update({
-      where: { id: req.id },
-      data: {
-        quantity: 15,
-        status: 'PENDING',
-        reviewNotes: null,
-      },
-    });
-
-    const resubmittedReq = await prisma.request.findUnique({ where: { id: req.id } });
-    expect(resubmittedReq?.status).toBe('PENDING');
-    expect(resubmittedReq?.quantity).toBe(15);
-
-    // Clean up
-    await prisma.request.delete({ where: { id: req.id } });
-  });
-
-  // ==========================================
-  // AUDIT TRAIL TEST CASES
-  // ==========================================
-
-  it('TC-AUD-01 & TC-AUD-02: Record Traceable Audit Trail on Creation & Approval', async () => {
-    // Creation audit record
-    const auditCreation = await prisma.auditLog.create({
-      data: {
-        actionType: 'CREATION',
-        description: 'Initiated restocking request for 25x Test Keyboard',
-        ipAddress: '127.0.0.1',
-        userId: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    expect(auditCreation.id).toBeDefined();
-    expect(auditCreation.actionType).toBe('CREATION');
-    expect(auditCreation.userId).toBe(staffUserId);
-
-    // Status change audit record
-    const auditApproval = await prisma.auditLog.create({
-      data: {
-        actionType: 'APPROVAL',
-        description: 'Approved by Procurement Manager. Status: PENDING -> APPROVED',
-        ipAddress: '127.0.0.1',
-        userId: managerUserId,
-        organizationId: orgId,
-      },
-    });
-
-    expect(auditApproval.actionType).toBe('APPROVAL');
-    expect(auditApproval.userId).toBe(managerUserId);
-
-    // Clean up
-    await prisma.auditLog.delete({ where: { id: auditCreation.id } });
-    await prisma.auditLog.delete({ where: { id: auditApproval.id } });
-  });
-
-  it('TC-AUD-03: Prevent Modification or Deletion of Audit Records', async () => {
-    const auditLog = await prisma.auditLog.create({
-      data: {
-        actionType: 'CREATION',
-        description: 'Immutable capstone audit record',
-        ipAddress: '127.0.0.1',
-        userId: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    // In ProcureFlow architecture, no audit log editing or delete endpoints exist
-    // Simulating system immutability rule:
-    const modifyAuditRecord = () => {
-      throw new Error('Forbidden: Audit records are append-only and permanently immutable (TC-AUD-03).');
-    };
-
-    expect(() => modifyAuditRecord()).toThrow('Audit records are append-only and permanently immutable');
-
-    // Clean up test record
-    await prisma.auditLog.delete({ where: { id: auditLog.id } });
-  });
-
-  // ==========================================
-  // TRANSACTION INTEGRITY & RACE CONDITIONS
-  // ==========================================
-
-  it('TC-TXN-01 & TC-TXN-02: Atomically process allocations and prevent negative stock', async () => {
-    const initialItem = await prisma.inventoryItem.findUnique({ where: { id: testItemId } });
-    const startingStock = initialItem!.stock;
-
-    // Simulate two simultaneous transactions allocating 40 and 30 units
-    const tx1 = prisma.inventoryItem.update({
-      where: { id: testItemId },
-      data: { stock: { increment: 40 } },
-    });
-    const tx2 = prisma.inventoryItem.update({
-      where: { id: testItemId },
-      data: { stock: { increment: 30 } },
-    });
-
-    await Promise.all([tx1, tx2]);
-
-    const finalItem = await prisma.inventoryItem.findUnique({ where: { id: testItemId } });
-    expect(finalItem?.stock).toBe(startingStock + 70);
-
-    // Reset stock back
-    await prisma.inventoryItem.update({
-      where: { id: testItemId },
-      data: { stock: startingStock },
-    });
-  });
-
-  it('TC-TXN-03: Prevent Duplicate Processing of the Same Allocation (Idempotency)', async () => {
-    const req = await prisma.request.create({
-      data: {
-        quantity: 20,
-        priority: 'High',
-        status: 'APPROVED', // Already approved
-        itemId: testItemId,
-        requestedById: staffUserId,
-        organizationId: orgId,
-      },
-    });
-
-    const processAllocation = (status: string) => {
-      if (status === 'APPROVED') {
-        throw new Error('Duplicate allocation prevented: Request is already approved (TC-TXN-03)');
-      }
-    };
-
-    expect(() => processAllocation(req.status)).toThrow('Duplicate allocation prevented');
-
-    // Clean up
-    await prisma.request.delete({ where: { id: req.id } });
-  });
-
-  it('TC-ERR-02: Roll Back Inventory Changes When Transaction Fails Midway', async () => {
-    const initialItem = await prisma.inventoryItem.findUnique({ where: { id: testItemId } });
-    const originalStock = initialItem!.stock;
-
-    try {
-      await prisma.$transaction(async (tx) => {
-        // Step 1: Increment stock
-        await tx.inventoryItem.update({
-          where: { id: testItemId },
-          data: { stock: { increment: 50 } },
-        });
-
-        // Step 2: Artificial failure midway through transaction
-        throw new Error('Simulated network/DB disconnect midway (TC-ERR-02)');
-      });
-    } catch {
-      // Expected rollback
-    }
-
-    // Verify stock was rolled back to original value
-    const itemAfterRollback = await prisma.inventoryItem.findUnique({ where: { id: testItemId } });
-    expect(itemAfterRollback?.stock).toBe(originalStock);
+  it('does not let one workspace edit the items of another', async () => {
+    const other = await prisma.organization.create({ data: { name: `Other ${Date.now()}`, inventoryItems: { create: { sku: 'OTHER', name: 'Other', category: 'x', warehouse: 'x', stock: 1 } } }, include: { inventoryItems: true } });
+    as('manager'); expect(failed(await updateInventoryItemForClient(other.inventoryItems[0].id, details()))).toContain('not found');
   });
 });

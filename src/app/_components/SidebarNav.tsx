@@ -8,9 +8,16 @@
  */
 'use client';
 
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Package, FileText, CheckCircle, ScrollText, Users, Settings, Shield, UserCheck, ScanBarcode, Truck } from 'lucide-react';
+import { LoaderCircle, LayoutDashboard, Package, FileText, CheckCircle, ScrollText, Users, Settings, Truck } from 'lucide-react';
+
+// Feedback while a page loads. A dashboard-wide loading.tsx is avoided on purpose: with
+// link prefetching it made roughly one click in four do nothing (Next.js 15.5.29).
+function PendingMark() {
+  const { pending } = useLinkStatus();
+  return pending ? <LoaderCircle className="w-3.5 h-3.5 animate-spin shrink-0" aria-label="Loading" /> : null;
+}
 
 export default function SidebarNav({ 
   role = 'WAREHOUSE_STAFF', 
@@ -27,7 +34,6 @@ export default function SidebarNav({
 
   const isAdmin = role === 'ADMIN' || role === 'SYSTEM_ADMIN' || Boolean(legacyIsAdmin);
   const isManager = role === 'PROCUREMENT_MANAGER' || Boolean(legacyIsManager);
-  const isAuditor = role === 'AUDITOR';
   const isStaff = role === 'WAREHOUSE_STAFF';
 
   const navItems: Array<{ name: string; href: string; icon: React.ElementType; exact?: boolean; badge?: number }> = [
@@ -72,7 +78,7 @@ export default function SidebarNav({
     <>
       {/* Current Active Role Badge */}
       <div className="mb-6 px-3 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
-        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">
+        <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
           Active Role
         </span>
         <div className="flex items-center gap-2">
@@ -91,14 +97,15 @@ export default function SidebarNav({
               className={`flex items-center justify-between px-3.5 py-2.5 font-medium transition-colors rounded-lg text-sm ${
                 active 
                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold' 
-                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-700 dark:hover:text-slate-300'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
               <div className="flex items-center gap-3">
                 <item.icon className="w-[18px] h-[18px]" /> {item.name}
+                <PendingMark />
               </div>
               {item.badge && (
-                <span className="flex items-center justify-center min-w-[20px] h-5 px-1.5 bg-red-500 text-[10px] text-white rounded-full font-bold">
+                <span className="flex items-center justify-center min-w-[20px] h-5 px-1.5 bg-red-600 text-[10px] text-white rounded-full font-bold">
                   {item.badge}
                 </span>
               )}
@@ -109,26 +116,26 @@ export default function SidebarNav({
 
       {isAdmin && (
         <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-          <p className="px-3.5 text-[10px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Administration</p>
+          <p className="px-3.5 text-[10px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">Administration</p>
           <Link 
             href="/dashboard/team" 
             className={`flex items-center gap-3 px-3.5 py-2.5 font-medium text-sm transition-colors rounded-lg ${
               pathname.startsWith('/dashboard/team')
                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold' 
-                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-700 dark:hover:text-slate-300'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-700 dark:hover:text-slate-300'
             }`}
           >
-            <Users className="w-[18px] h-[18px]" /> Manage Team
+            <Users className="w-[18px] h-[18px]" /> Manage Team <PendingMark />
           </Link>
           <Link 
             href="/dashboard/settings" 
             className={`flex items-center gap-3 px-3.5 py-2.5 font-medium text-sm transition-colors rounded-lg ${
               pathname.startsWith('/dashboard/settings')
                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold' 
-                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-700 dark:hover:text-slate-300'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-700 dark:hover:text-slate-300'
             }`}
           >
-            <Settings className="w-[18px] h-[18px]" /> Settings
+            <Settings className="w-[18px] h-[18px]" /> Settings <PendingMark />
           </Link>
         </div>
       )}

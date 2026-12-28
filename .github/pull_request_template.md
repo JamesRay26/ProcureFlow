@@ -1,23 +1,24 @@
-## Description
-Please include a summary of the change and which issue is fixed. Please also include relevant motivation and context.
+## Summary and requirements
+- Requirement / acceptance IDs:
+- Behavior changed:
 
-## Type of Change
-- [ ] 🐛 Bug fix (non-breaking change which fixes an issue)
-- [ ] ✨ New feature (non-breaking change which adds functionality)
-- [ ] 💥 Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] ♻️ Refactoring (no functional changes, no API changes)
-- [ ] 📝 Documentation Update
+## Verification
+- [ ] `npm ci`
+- [ ] `npm run lint`
+- [ ] `npm test`
+- [ ] `npm run build`
+- [ ] `npm run typecheck`
+- [ ] `npm run smoke`
+- [ ] `npm run test:e2e`
+- [ ] `npm run test:restore`
+- [ ] `npm audit --omit=dev --audit-level=moderate`
+- [ ] Browser, keyboard, responsive and role checks attached
 
-## Code Review Hygiene Checklist
-- [ ] My code follows the style guidelines of this project
-- [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] My changes generate no new warnings (ESLint passes)
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
+## Data and security review
+- [ ] Tenant, role and ownership checks reviewed
+- [ ] Atomic audit and idempotency reviewed
+- [ ] Migrations, backup and rollback plan reviewed
+- [ ] No credentials, tokens or private data in changes/evidence
+- [ ] Independent reviewer approval recorded
 
-## QA Instructions
-*Please provide step-by-step instructions for the reviewer to test your changes.*
-1. 
-2. 
-3. 
+Deployment prerequisites / known limitations:

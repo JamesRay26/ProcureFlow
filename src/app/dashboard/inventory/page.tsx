@@ -2,6 +2,7 @@ import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/session';
 import { redirect } from 'next/navigation';
 import InventoryClient, { InventoryItemData } from './InventoryClient';
+import AllocateStockForm from '@/app/_components/AllocateStockForm';
 
 export default async function InventoryPage() {
   const user = await getCurrentUser();
@@ -14,14 +15,15 @@ export default async function InventoryPage() {
       orderBy: { name: 'asc' }
     }),
     prisma.request.findMany({
-      where: { organizationId: user.organizationId, status: 'PENDING' },
-      select: { id: true, itemId: true, quantity: true, priority: true }
+      where: { organizationId: user.organizationId, OR: [{ status: { in: ['PENDING', 'RETURNED'] } }, { status: 'APPROVED', shippingStatus: { not: 'DELIVERED' } }] },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, itemId: true, quantity: true, status: true }
     })
   ]);
 
-  const pendingMap = new Map<string, { id: string; quantity: number; priority: string }>();
+  const pendingMap = new Map<string, { id: string; quantity: number; status: string }>();
   for (const r of pendingRequests) {
-    pendingMap.set(r.itemId, { id: r.id, quantity: r.quantity, priority: r.priority });
+    pendingMap.set(r.itemId, { id: r.id, quantity: r.quantity, status: r.status });
   }
 
   const items: InventoryItemData[] = dbItems.map(item => {
@@ -40,11 +42,14 @@ export default async function InventoryPage() {
       stockMax: item.maxStock,
       threshold: item.threshold,
       warehouse: item.warehouse,
-      date: 'N/A',
+      unitCost: item.unitCost === null ? null : Number(item.unitCost),
       status,
-      pendingRequest: pending ? { id: pending.id, quantity: pending.quantity, priority: pending.priority } : null,
+      pendingRequest: pending ? pending : null,
     };
   });
 
-  return <InventoryClient initialItems={items} userRole={user.role} />;
+  return <>
+    {user.role === 'PROCUREMENT_MANAGER' && <AllocateStockForm items={dbItems.map(({ id, name, stock }) => ({ id, name, stock }))} />}
+    <InventoryClient initialItems={items} userRole={user.role} />
+  </>;
 }

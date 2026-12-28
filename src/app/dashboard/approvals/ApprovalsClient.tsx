@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
-import { Search, CheckCircle2, XCircle, Clock, AlertTriangle, RotateCcw, Shield, ShieldAlert, UserCheck } from 'lucide-react';
-import { approveRequest, rejectRequest, returnRequest } from '@/app/actions';
+import { Search, CheckCircle2, XCircle, Clock, AlertTriangle, RotateCcw, Shield, UserCheck } from 'lucide-react';
+import { decideRequestForClient } from '@/app/actions';
 import { useRouter } from 'next/navigation';
 
 export interface ApprovalRequestItem {
@@ -17,14 +17,15 @@ export interface ApprovalRequestItem {
   price: string;
   desc: string;
   qty: number;
-  date: string;
-  category: string;
   requesterRole: string;
   email: string;
   justification: string;
   initials: string;
-  bufferAlloc: string;
-  bufferPct: string;
+  decision?: string;
+  stock: number;
+  maxStock: number;
+  threshold: number;
+  warehouse: string;
 }
 
 export default function ApprovalsClient({ 
@@ -41,14 +42,11 @@ export default function ApprovalsClient({
   const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   
-  // Re-Throw State Pattern for Async Errors
-  const [asyncError, setAsyncError] = useState<unknown>(null);
-  if (asyncError) throw asyncError;
+  const [asyncError, setAsyncError] = useState<string | null>(null);
 
   // Role flags for RBAC compliance
   const isProcurementManager = userRole === 'PROCUREMENT_MANAGER';
   const isAuditor = userRole === 'AUDITOR';
-  const isAdmin = userRole === 'ADMIN' || userRole === 'SYSTEM_ADMIN';
 
   // Tab counts
   const pendingCount = useMemo(() => requests.filter(r => r.status === 'PENDING').length, [requests]);
@@ -100,43 +98,27 @@ export default function ApprovalsClient({
     if (!selectedId) return;
     
     // RBAC client-side guard (backed by server action assertions)
-    if (!isProcurementManager) {
-      if (isAuditor) {
-        alert('TC-RBAC-02: Auditors have read-only access. You cannot modify, approve, or reject records.');
-        return;
-      }
-      if (isAdmin) {
-        alert('TC-RBAC-03: Administrators are restricted from approving requests without assigned Procurement Manager role.');
-        return;
-      }
-      alert('Unauthorized: Only Procurement Managers can take action on requests.');
-      return;
-    }
+    if (!isProcurementManager) return;
 
-    if (action === 'reject' && !notes.trim()) {
-      alert('TC-RW-04 Requirement: Please enter a rejection reason in the comment box before rejecting.');
-      return;
-    }
-
-    if (action === 'return' && !notes.trim()) {
-      alert('TC-RW-05 Requirement: Please enter correction instructions in the comment box before returning.');
+    if (action !== 'approve' && !notes.trim()) {
+      setActionNotice(null);
+      setAsyncError(action === 'reject' ? 'Enter a rejection reason in the review notes first.' : 'Enter what needs correcting in the review notes first.');
+      document.getElementById('review-notes')?.focus();
       return;
     }
 
     setLoading(true);
+    setAsyncError(null);
     setActionNotice(null);
 
     try {
-      if (action === 'approve') {
-        await approveRequest(selectedId, notes);
-        setActionNotice('Request approved successfully. Parcel logistics dispatched to Digos City.');
-      } else if (action === 'reject') {
-        await rejectRequest(selectedId, notes);
-        setActionNotice('Request rejected with reason recorded in Audit Trail.');
-      } else if (action === 'return') {
-        await returnRequest(selectedId, notes);
-        setActionNotice('Request returned to requester for correction (TC-RW-05).');
-      }
+      const result = await decideRequestForClient(action, selectedId, notes);
+      if (!result.ok) { setAsyncError(result.error); router.refresh(); return; }
+      setActionNotice({
+        approve: 'Request approved. The shipment is now in Tracking and stock will be added when it is received.',
+        reject: 'Request rejected. The requester can see your reason.',
+        return: 'Request returned. The requester can correct and resubmit it.',
+      }[action]);
 
       setNotes('');
       
@@ -148,16 +130,15 @@ export default function ApprovalsClient({
         setSelectedId(null);
       }
       router.refresh();
-    } catch (err: unknown) {
-      console.error(err);
-      setAsyncError(() => { throw err; });
+    } catch {
+      setAsyncError('The connection was interrupted. Refresh the page to see whether the decision was saved.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex flex-col md:flex-row gap-6 h-[calc(100vh-9rem)]">
+    <div className="flex flex-col md:flex-row gap-6 md:h-[calc(100vh-9rem)]">
       {/* Left Column: Master Approval Queue List */}
       <div className="w-full md:w-1/3 flex flex-col bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden flex-shrink-0">
         
@@ -206,7 +187,7 @@ export default function ApprovalsClient({
               onClick={() => setActiveTab('Returned')}
               className={`flex-1 py-1.5 rounded-lg transition-all ${
                 activeTab === 'Returned'
-                  ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-sm'
+                  ? 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-400 shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -216,9 +197,10 @@ export default function ApprovalsClient({
 
           {/* Search Box */}
           <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600 dark:text-slate-400" />
             <input 
               type="text" 
+              aria-label="Search approval queue"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search queue..." 
@@ -230,7 +212,7 @@ export default function ApprovalsClient({
         {/* Scrollable Request List */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/50">
           {filteredRequests.length === 0 ? (
-            <div className="p-8 text-center text-slate-400 text-xs">
+            <div className="p-8 text-center text-slate-600 dark:text-slate-400 text-xs">
               No {activeTab.toLowerCase()} requests found.
             </div>
           ) : (
@@ -246,7 +228,7 @@ export default function ApprovalsClient({
                   }`}
                 >
                   <div className="flex justify-between items-center mb-1">
-                    <span className={`text-xs font-bold font-mono ${isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                    <span className={`text-xs font-bold font-mono ${isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-slate-400'}`}>
                       #{req.shortId}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -261,8 +243,8 @@ export default function ApprovalsClient({
                       </span>
                       {/* Priority indicator */}
                       <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                        req.priority === 'High' ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' :
-                        req.priority === 'Medium' ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' :
+                        req.priority === 'High' ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400' :
+                        req.priority === 'Medium' ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' :
                         'bg-slate-100 text-slate-600 dark:bg-slate-500/10 dark:text-slate-400'
                       }`}>
                         {req.priority}
@@ -270,7 +252,7 @@ export default function ApprovalsClient({
                     </div>
                   </div>
                   <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 mb-1 truncate">{req.title}</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">Requested by {req.requester} &bull; {req.time}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate">Requested by {req.requester} &bull; {req.time}</p>
                 </button>
               );
             })
@@ -283,9 +265,10 @@ export default function ApprovalsClient({
         <div className="w-full md:w-2/3 flex flex-col gap-4 overflow-y-auto pr-2 pb-2">
           
           {/* Action Feedback Banner */}
+          {asyncError && <div role="alert" className="p-4 bg-red-50 text-red-800 border rounded-xl">{asyncError}</div>}
           {actionNotice && (
-            <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 rounded-xl text-xs font-bold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <div role="status" className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 rounded-xl text-xs font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               {actionNotice}
             </div>
           )}
@@ -294,34 +277,36 @@ export default function ApprovalsClient({
           <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
             <div className="flex justify-between items-start mb-4">
               <div>
-                <span className="text-sm font-bold text-slate-400 mb-1 block">Request #{selectedReq.shortId}</span>
+                <span className="text-sm font-bold text-slate-600 dark:text-slate-400 mb-1 block">Request #{selectedReq.shortId}</span>
                 <span className={`inline-flex px-3 py-1 rounded-full text-xs font-bold border ${
                   selectedReq.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800' :
                   selectedReq.status === 'REJECTED' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/30 dark:text-red-400 dark:border-red-800' :
                   selectedReq.status === 'RETURNED' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800' :
                   'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800'
                 }`}>
-                  {selectedReq.status === 'RETURNED' ? 'Returned for Requester Correction (TC-RW-05)' :
-                   selectedReq.status === 'REJECTED' ? 'Rejected (TC-RW-04)' :
-                   selectedReq.status === 'APPROVED' ? 'Approved & Dispatched (TC-RW-03)' : 'Pending Manager Approval'}
+                  {selectedReq.status === 'RETURNED' ? 'Returned for correction' :
+                   selectedReq.status === 'REJECTED' ? 'Rejected' :
+                   selectedReq.status === 'APPROVED' ? 'Approved' : 'Pending approval'}
                 </span>
               </div>
             </div>
-            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white mb-2">{selectedReq.title}</h1>
-            <p className="text-slate-500 dark:text-slate-400 text-sm">{selectedReq.desc}</p>
+            <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white mb-2">{selectedReq.title}</h3>
+            <p className="text-slate-600 dark:text-slate-400 text-sm">{selectedReq.desc}</p>
           </div>
 
           {/* Review Notes Callout (If Returned or Rejected) */}
           {selectedReq.reviewNotes && (
             <div className={`p-4 rounded-2xl border ${
-              selectedReq.status === 'RETURNED' 
+              selectedReq.status === 'APPROVED'
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-300'
+                : selectedReq.status === 'RETURNED' 
                 ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-300'
                 : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-900 dark:text-red-300'
             }`}>
               <div className="flex items-center gap-2 mb-1">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {selectedReq.status === 'APPROVED' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
                 <span className="font-extrabold text-xs uppercase tracking-wider">
-                  {selectedReq.status === 'RETURNED' ? 'Manager Correction Instructions' : 'Manager Rejection Reason'}
+                  {selectedReq.status === 'APPROVED' ? 'Approval notes' : selectedReq.status === 'RETURNED' ? 'Correction requested' : 'Rejection reason'}
                 </span>
               </div>
               <p className="text-sm font-medium mt-1 pl-6">
@@ -338,21 +323,21 @@ export default function ApprovalsClient({
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-4">Request Details</h3>
                 <div className="grid grid-cols-3 gap-4 mb-6">
                   <div>
-                    <span className="text-xs text-slate-400 block mb-1">Quantity</span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400 block mb-1">Quantity</span>
                     <span className="text-lg font-extrabold text-slate-800 dark:text-slate-200">{selectedReq.qty} units</span>
                   </div>
                   <div>
-                    <span className="text-xs text-slate-400 block mb-1">Priority</span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400 block mb-1">Priority</span>
                     <span className="text-lg font-extrabold text-slate-800 dark:text-slate-200">{selectedReq.priority}</span>
                   </div>
                   <div>
-                    <span className="text-xs text-slate-400 block mb-1">Est. Cost</span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400 block mb-1">Est. cost</span>
                     <span className="text-lg font-extrabold text-blue-600 dark:text-blue-400">{selectedReq.price}</span>
                   </div>
                 </div>
 
                 <div className="border-t border-slate-100 dark:border-slate-700 pt-4">
-                  <span className="text-xs text-slate-400 block mb-1 font-bold">Requester Justification</span>
+                  <span className="text-xs text-slate-600 dark:text-slate-400 block mb-1 font-bold">Requester Justification</span>
                   <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 p-3 rounded-xl border border-slate-100 dark:border-slate-800 leading-relaxed">
                     {selectedReq.justification}
                   </p>
@@ -368,7 +353,7 @@ export default function ApprovalsClient({
                   </div>
                   <div>
                     <p className="text-sm font-extrabold text-slate-900 dark:text-white">{selectedReq.requester}</p>
-                    <p className="text-xs text-slate-400">{selectedReq.email} &bull; {selectedReq.requesterRole}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">{selectedReq.email} &bull; {selectedReq.requesterRole}</p>
                   </div>
                 </div>
               </div>
@@ -378,29 +363,31 @@ export default function ApprovalsClient({
             <div className="flex flex-col gap-4">
               {/* Inventory Safe Buffer Meter */}
               <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-2">Central Warehouse Buffer</h3>
-                <p className="text-xs text-slate-400 mb-3">{selectedReq.bufferAlloc} in Digos City HQ</p>
-                <div className="w-full bg-slate-100 dark:bg-slate-700 h-2.5 rounded-full overflow-hidden">
-                  <div 
-                    className="bg-blue-600 h-full rounded-full transition-all duration-500" 
-                    style={{ width: selectedReq.bufferPct }}
-                  />
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">Stock at {selectedReq.warehouse}</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mb-3">{selectedReq.stock} of {selectedReq.maxStock} units on hand. Reorder level is {selectedReq.threshold}.</p>
+                <div className="w-full bg-slate-100 dark:bg-slate-700 h-2.5 rounded-full overflow-hidden flex" aria-hidden="true">
+                  <div className={`h-full ${selectedReq.stock <= selectedReq.threshold ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, (selectedReq.stock / selectedReq.maxStock) * 100)}%` }} />
+                  {selectedReq.status === 'PENDING' && <div className="h-full bg-blue-400" style={{ width: `${Math.min(100, (selectedReq.qty / selectedReq.maxStock) * 100)}%` }} />}
                 </div>
+                {selectedReq.status === 'PENDING' && (selectedReq.stock + selectedReq.qty > selectedReq.maxStock
+                  ? <p className="mt-3 text-xs font-semibold text-red-700 dark:text-red-400">This order would bring stock to {selectedReq.stock + selectedReq.qty}, which is over the {selectedReq.maxStock}-unit capacity. It could not be received in full.</p>
+                  : <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">After delivery: {selectedReq.stock + selectedReq.qty} units.</p>)}
               </div>
 
               {/* Manager Feedback Input (Only active when PENDING and user is Manager) */}
               <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6 flex-1 flex flex-col">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-2">Manager Review Notes</h3>
-                <p className="text-xs text-slate-400 mb-3">Required when rejecting or returning for correction.</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mb-3">Required when rejecting or returning for correction.</p>
                 <textarea 
+                  id="review-notes" aria-label="Manager review notes" maxLength={500}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   disabled={!isProcurementManager || selectedReq.status !== 'PENDING' || loading}
                   placeholder={
                     !isProcurementManager 
-                      ? `Read-only for ${userRole} role.`
+                      ? 'Only a Procurement Manager can add review notes.'
                       : selectedReq.status !== 'PENDING'
-                      ? 'Review notes locked for this finalized request.'
+                      ? 'This request has already been decided.'
                       : 'Add approval notes, rejection reason, or required corrections...'
                   }
                   className="w-full flex-1 min-h-[100px] p-3 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:opacity-60 resize-none"
@@ -414,21 +401,18 @@ export default function ApprovalsClient({
             {selectedReq.status === 'PENDING' ? (
               isProcurementManager ? (
                 <>
-                  <div className="text-xs font-bold text-slate-400">
-                    Decision controls authorized for Procurement Manager
+                  <div className="text-xs font-bold text-slate-600 dark:text-slate-400">
+                    Your decision is recorded in the audit trail
                   </div>
-                  <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-                    {/* TC-RW-04: Reject with Reason */}
+                  <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 w-full sm:w-auto shrink-0">
                     <button 
                       type="button"
                       onClick={() => handleAction('reject')}
                       disabled={loading}
-                      className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2.5 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 font-bold text-xs rounded-xl transition-colors disabled:opacity-50"
+                      className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2.5 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 font-bold text-xs rounded-xl transition-colors disabled:opacity-50"
                     >
                       <XCircle className="w-4 h-4" /> Reject
                     </button>
-
-                    {/* TC-RW-05: Return for Correction */}
                     <button 
                       type="button"
                       onClick={() => handleAction('return')}
@@ -437,58 +421,51 @@ export default function ApprovalsClient({
                     >
                       <RotateCcw className="w-4 h-4" /> Return for Correction
                     </button>
-
-                    {/* TC-RW-03: Approve */}
                     <button 
                       type="button"
                       onClick={() => handleAction('approve')}
                       disabled={loading}
-                      className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20 transition-all hover:-translate-y-0.5 disabled:opacity-50"
+                      className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 whitespace-nowrap bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20 transition-all hover:-translate-y-0.5 disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" /> Approve Request
                     </button>
                   </div>
                 </>
               ) : isAuditor ? (
-                /* TC-RBAC-02: Auditor Read-Only */
                 <div className="w-full flex items-center justify-between text-xs font-bold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/30 p-3 rounded-xl border border-purple-200">
                   <span className="flex items-center gap-2">
-                    <Shield className="w-4 h-4" /> TC-RBAC-02 Compliance: Auditor role has strictly read-only inspection access. Decision controls are locked.
+                    <Shield className="w-4 h-4" /> Auditors can review requests but cannot decide them.
                   </span>
-                  <span className="text-[10px] text-purple-600 uppercase font-mono">Read-Only</span>
                 </div>
               ) : (
-                /* TC-RBAC-03: Admin Separation of Duties */
                 <div className="w-full flex items-center justify-between text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/30 p-3 rounded-xl border border-indigo-200">
                   <span className="flex items-center gap-2">
-                    <UserCheck className="w-4 h-4" /> TC-RBAC-03 Separation of Duties: Administrator accounts manage organization & team settings. Restocking approvals require Procurement Manager.
+                    <UserCheck className="w-4 h-4" /> Administrators manage the workspace. Requests are decided by a Procurement Manager.
                   </span>
-                  <span className="text-[10px] text-indigo-600 uppercase font-mono">Admin View</span>
                 </div>
               )
             ) : (
-              <div className="w-full flex items-center justify-between text-xs font-bold text-slate-500">
+              <div className="w-full flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-400">
                 <span className="flex items-center gap-1.5">
                   {selectedReq.status === 'APPROVED' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   ) : selectedReq.status === 'RETURNED' ? (
-                    <RotateCcw className="w-4 h-4 text-amber-500" />
+                    <RotateCcw className="w-4 h-4 text-amber-700 dark:text-amber-400" />
                   ) : (
-                    <XCircle className="w-4 h-4 text-red-500" />
+                    <XCircle className="w-4 h-4 text-red-700 dark:text-red-400" />
                   )}
-                  This request was {selectedReq.status === 'APPROVED' ? 'Approved & Dispatched' : selectedReq.status === 'RETURNED' ? 'Returned for Correction' : 'Rejected'}
+                  {selectedReq.status === 'APPROVED' ? 'Approved' : selectedReq.status === 'RETURNED' ? 'Returned for correction' : 'Rejected'}{selectedReq.decision ? ` on ${selectedReq.decision}` : ''}
                 </span>
-                <span className="text-slate-400 font-normal">Audit record locked in database</span>
               </div>
             )}
           </div>
 
         </div>
       ) : (
-        <div className="w-full md:w-2/3 flex flex-col items-center justify-center p-12 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 text-slate-400 text-center">
-          <Clock className="w-12 h-12 text-slate-300 dark:text-slate-600 mb-3" />
+        <div className="w-full md:w-2/3 flex flex-col items-center justify-center p-12 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 text-center">
+          <Clock className="w-12 h-12 text-slate-300 dark:text-slate-400 mb-3" />
           <h3 className="font-bold text-slate-700 dark:text-slate-300">No Request Selected</h3>
-          <p className="text-xs text-slate-400 mt-1">Select an item from the queue on the left to review its details.</p>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">Select an item from the queue on the left to review its details.</p>
         </div>
       )}
     </div>

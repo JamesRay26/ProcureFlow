@@ -5,7 +5,8 @@ import TrackingClient from './TrackingClient';
 
 export default async function TrackingPage() {
   const user = await getCurrentUser();
-  if (!user || !user.organizationId) redirect('/');
+  if (!user) redirect('/');
+  if (!user.organizationId) redirect('/dashboard');
 
   // Fetch approved requests (active logistics shipments)
   const approvedRequests = await prisma.request.findMany({
@@ -49,6 +50,7 @@ export default async function TrackingPage() {
     shippingStatus: req.shippingStatus || 'IN_TRANSIT',
     currentCheckpoint: req.currentCheckpoint || 1,
     estimatedArrival: req.estimatedArrival ? req.estimatedArrival.toISOString() : null,
+    approvedAt: req.reviewedAt ? req.reviewedAt.toISOString() : null,
     createdAt: req.createdAt.toISOString(),
     requestedBy: req.requestedBy.name,
     latitude: req.latitude || 6.8320,
@@ -84,7 +86,6 @@ export default async function TrackingPage() {
       initialShipments={formattedShipments} 
       recentScans={formattedRecentScans}
       userRole={user.role}
-      userName={user.name}
     />
   );
 }

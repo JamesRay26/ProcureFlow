@@ -1,3 +1,4 @@
+-- Archived SQLite migration; never apply this SQL to PostgreSQL.
 -- Week 7 Backend & Database Lead Audit Migration SQL
 -- CS 490 Web Systems & Full Stack Engineering Capstone
 

@@ -3,7 +3,8 @@
 import { useTheme } from 'next-themes';
 import { useEffect, useState, useTransition } from 'react';
 import { Moon, Sun, Monitor, Building2, Save, Users, Shield, Trash2, ChevronDown } from 'lucide-react';
-import { updateOrganizationName, updateMemberRole, removeMember } from '@/app/actions';
+import { useRouter } from 'next/navigation';
+import { updateOrganizationNameForClient, updateMemberRoleForClient, removeMemberForClient } from '@/app/actions';
 
 interface MemberData {
   id: string;
@@ -21,12 +22,14 @@ interface SettingsClientProps {
   currentUserRole: string;
 }
 
-export default function SettingsClient({ isAdmin, orgName, orgId, members, currentUserRole }: SettingsClientProps) {
+export default function SettingsClient({ isAdmin, orgName, members }: SettingsClientProps) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [companyName, setCompanyName] = useState(orgName);
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [memberMessage, setMemberMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => setMounted(true), []);
@@ -38,38 +41,31 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
     setSaving(true);
     setSaveMessage(null);
     try {
-      await updateOrganizationName(companyName.trim());
-      setSaveMessage('Organization name updated successfully.');
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to update';
-      setSaveMessage(message);
-    } finally {
-      setSaving(false);
-      setTimeout(() => setSaveMessage(null), 4000);
-    }
+      const result = await updateOrganizationNameForClient(companyName.trim());
+      setSaveMessage(result.ok ? { ok: true, text: 'Company name saved.' } : { ok: false, text: result.error });
+      router.refresh();
+    } catch {
+      setSaveMessage({ ok: false, text: 'The connection was interrupted. Refresh to see whether the name was saved.' });
+    } finally { setSaving(false); }
   };
 
-  const handleRoleChange = async (memberId: string, newRole: string) => {
+  const changeMember = (work: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) => {
+    setMemberMessage(null);
     startTransition(async () => {
       try {
-        await updateMemberRole(memberId, newRole);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Failed to update role';
-        alert(message);
+        const result = await work();
+        setMemberMessage(result.ok ? { ok: true, text: done } : { ok: false, text: result.error });
+        router.refresh();
+      } catch {
+        setMemberMessage({ ok: false, text: 'The connection was interrupted. Refresh to see whether the change was saved.' });
       }
     });
   };
-
-  const handleRemoveMember = async (memberId: string, memberName: string) => {
-    if (!confirm(`Remove ${memberName} from this organization? They will lose access to all resources.`)) return;
-    startTransition(async () => {
-      try {
-        await removeMember(memberId);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Failed to remove member';
-        alert(message);
-      }
-    });
+  const handleRoleChange = (memberId: string, newRole: string, memberName: string) =>
+    changeMember(() => updateMemberRoleForClient(memberId, newRole), `${memberName} is now ${roleLabels[newRole]}.`);
+  const handleRemoveMember = (memberId: string, memberName: string) => {
+    if (!confirm(`Remove ${memberName} from this workspace? They will lose access immediately. Their past activity stays in the audit trail.`)) return;
+    changeMember(() => removeMemberForClient(memberId), `${memberName} was removed.`);
   };
 
   const roleLabels: Record<string, string> = {
@@ -92,7 +88,7 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
     <>
       <header className="mb-8">
         <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Settings</h2>
-        <p className="text-slate-500 text-sm mt-1 dark:text-slate-400">Manage your workspace preferences and organization settings.</p>
+        <p className="text-slate-600 text-sm mt-1 dark:text-slate-400">Manage your workspace preferences and organization settings.</p>
       </header>
       
       <div className="max-w-3xl space-y-6">
@@ -102,17 +98,18 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
           <section className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
             <div className="p-5 border-b border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-slate-500" />
+                <Building2 className="w-4 h-4 text-slate-600 dark:text-slate-400" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Organization</h3>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Change your company name displayed across all workspaces.</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">Shown to everyone in this workspace.</p>
             </div>
             <div className="p-5">
               <div className="flex items-end gap-3">
                 <div className="flex-1">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-2">Company Name</label>
+                  <label htmlFor="company-name" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Company name</label>
                   <input 
                     type="text" 
+                    id="company-name" maxLength={100}
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
@@ -128,8 +125,8 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
                 </button>
               </div>
               {saveMessage && (
-                <p className={`mt-3 text-xs font-medium ${saveMessage.includes('success') ? 'text-emerald-600' : 'text-red-600'}`}>
-                  {saveMessage}
+                <p role="status" className={`mt-3 text-xs font-medium ${saveMessage.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
+                  {saveMessage.text}
                 </p>
               )}
             </div>
@@ -141,10 +138,11 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
           <section className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
             <div className="p-5 border-b border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-slate-500" />
+                <Users className="w-4 h-4 text-slate-600 dark:text-slate-400" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Team Members</h3>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Manage roles and access for all workspace members.</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">Changes take effect the next time the person loads a page.</p>
+              {memberMessage && <p role="status" className={`mt-3 text-xs font-semibold ${memberMessage.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>{memberMessage.text}</p>}
             </div>
             <div className="divide-y divide-slate-100 dark:divide-slate-700/50">
               {members.map((member) => (
@@ -156,14 +154,14 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {member.name}
-                        {member.isSelf && <span className="ml-1.5 text-[10px] font-medium text-slate-400">(you)</span>}
+                        {member.isSelf && <span className="ml-1.5 text-[10px] font-medium text-slate-600 dark:text-slate-400">(you)</span>}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{member.email}</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 truncate">{member.email}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {member.isSelf ? (
-                      <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-500 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
                         <span className={`w-1.5 h-1.5 rounded-full ${roleDotColors[member.role] || 'bg-slate-400'}`}></span>
                         {roleLabels[member.role] || member.role}
                       </div>
@@ -172,7 +170,8 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
                         <div className="relative">
                           <select
                             value={member.role}
-                            onChange={(e) => handleRoleChange(member.id, e.target.value)}
+                            aria-label={`Role for ${member.name}`}
+                            onChange={(e) => handleRoleChange(member.id, e.target.value, member.name)}
                             disabled={isPending}
                             className="appearance-none pl-3 pr-8 py-1.5 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50"
                           >
@@ -181,13 +180,13 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
                             <option value="AUDITOR">Auditor</option>
                             <option value="ADMIN">Administrator</option>
                           </select>
-                          <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                          <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-600 dark:text-slate-400 pointer-events-none" />
                         </div>
                         <button
                           onClick={() => handleRemoveMember(member.id, member.name)}
                           disabled={isPending}
-                          className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors disabled:opacity-50"
-                          title={`Remove ${member.name}`}
+                          className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors disabled:opacity-50"
+                          aria-label={`Remove ${member.name}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -204,30 +203,30 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
         <section className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
           <div className="p-5 border-b border-slate-200 dark:border-slate-700">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">Appearance</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Choose how ProcureFlow looks on your device.</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">Choose how ProcureFlow looks on your device.</p>
           </div>
           
           <div className="p-5">
             <div className="grid grid-cols-3 gap-3">
-              <button 
+              <button type="button" aria-pressed={theme === 'light'}
                 onClick={() => setTheme('light')}
-                className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 transition-all ${theme === 'light' ? 'border-slate-900 bg-slate-50 dark:bg-slate-700/50 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-600 hover:border-slate-300 dark:hover:border-slate-500 text-slate-500 dark:text-slate-400'}`}
+                className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 transition-all ${theme === 'light' ? 'border-slate-900 bg-slate-50 dark:bg-slate-700/50 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-600 hover:border-slate-300 dark:hover:border-slate-500 text-slate-600 dark:text-slate-400'}`}
               >
                 <Sun className="w-6 h-6 mb-2" />
                 <span className="text-xs font-semibold">Light</span>
               </button>
 
-              <button 
+              <button type="button" aria-pressed={theme === 'dark'}
                 onClick={() => setTheme('dark')}
-                className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 transition-all ${theme === 'dark' ? 'border-slate-400 bg-slate-900 text-white' : 'border-slate-200 dark:border-slate-600 hover:border-slate-300 dark:hover:border-slate-500 text-slate-500 dark:text-slate-400'}`}
+                className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 transition-all ${theme === 'dark' ? 'border-slate-400 bg-slate-900 text-white' : 'border-slate-200 dark:border-slate-600 hover:border-slate-300 dark:hover:border-slate-500 text-slate-600 dark:text-slate-400'}`}
               >
                 <Moon className="w-6 h-6 mb-2" />
                 <span className="text-xs font-semibold">Dark</span>
               </button>
 
-              <button 
+              <button type="button" aria-pressed={theme === 'system'}
                 onClick={() => setTheme('system')}
-                className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 transition-all ${theme === 'system' ? 'border-slate-900 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-600 hover:border-slate-300 dark:hover:border-slate-500 text-slate-500 dark:text-slate-400'}`}
+                className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 transition-all ${theme === 'system' ? 'border-slate-900 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white' : 'border-slate-200 dark:border-slate-600 hover:border-slate-300 dark:hover:border-slate-500 text-slate-600 dark:text-slate-400'}`}
               >
                 <Monitor className="w-6 h-6 mb-2" />
                 <span className="text-xs font-semibold">System</span>
@@ -240,10 +239,10 @@ export default function SettingsClient({ isAdmin, orgName, orgId, members, curre
         {!isAdmin && (
           <section className="bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
             <div className="flex items-center gap-2 mb-2">
-              <Shield className="w-4 h-4 text-slate-400" />
+              <Shield className="w-4 h-4 text-slate-600 dark:text-slate-400" />
               <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">Limited Access</h3>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Organization settings and team management are restricted to <strong>Administrator</strong> accounts. 
               Contact your system administrator to request changes.
             </p>

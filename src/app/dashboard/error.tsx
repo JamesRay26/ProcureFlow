@@ -1,43 +1,20 @@
-'use client'; // Error boundaries must be Client Components
+'use client';
 
 import { useEffect } from 'react';
 import { AlertTriangle, RefreshCcw } from 'lucide-react';
 
-export default function ErrorBoundary({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
-  useEffect(() => {
-    // Log the error to an error reporting service in a real app
-    console.error("Dashboard Error Caught:", error);
-  }, [error]);
-
+export default function ErrorBoundary({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => { console.error('Dashboard error', error.digest || error.name); }, [error]);
   return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] bg-slate-50 dark:bg-slate-900 rounded-2xl border border-red-100 dark:border-red-900/30 p-8 text-center">
-      <div className="w-16 h-16 bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-500 flex items-center justify-center rounded-full mb-6">
-        <AlertTriangle className="w-8 h-8" />
+    <div role="alert" className="flex flex-col items-center justify-center min-h-[400px] bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center">
+      <div className="w-14 h-14 bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400 flex items-center justify-center rounded-2xl mb-5">
+        <AlertTriangle className="w-7 h-7" aria-hidden="true" />
       </div>
-      <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">
-        Something went wrong!
-      </h2>
-      <p className="text-slate-500 dark:text-slate-400 mb-8 max-w-md">
-        An unexpected error occurred in this section of the dashboard. The rest of the application is still running securely.
-      </p>
-      
-      <div className="bg-red-50 dark:bg-red-900/10 p-4 rounded-xl mb-8 w-full max-w-md text-left overflow-hidden">
-        <p className="text-xs font-mono text-red-600 dark:text-red-400 break-words">
-          {error.message || "Unknown asynchronous failure"}
-        </p>
-      </div>
-
-      <button
-        onClick={() => reset()}
-        className="flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 dark:text-slate-900 text-white rounded-xl font-bold transition-colors"
-      >
-        <RefreshCcw className="w-4 h-4" /> Try again
+      <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">This page could not load</h2>
+      <p className="text-slate-600 dark:text-slate-300 mb-6 max-w-md">Your saved records are not affected. Try again, and contact your administrator if it keeps happening.</p>
+      {error.digest && <p className="text-xs font-mono text-slate-600 dark:text-slate-400 mb-6">Reference: {error.digest}</p>}
+      <button onClick={() => reset()} className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold">
+        <RefreshCcw className="w-4 h-4" aria-hidden="true" /> Try again
       </button>
     </div>
   );

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition, useMemo } from 'react';
+import { useState, useTransition, useMemo, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { 
@@ -10,23 +11,20 @@ import {
   CheckCircle2, 
   Clock, 
   Search, 
-  ArrowRight, 
-  Building2, 
-  Shield, 
   Package, 
-  Sparkles,
-  Radio,
   ExternalLink
 } from 'lucide-react';
-import { scanShipmentCheckpoint } from '@/app/actions';
+import { scanShipmentCheckpointForClient } from '@/app/actions';
 import { LOGISTICS_CHECKPOINTS } from '@/lib/logistics';
+import { codeLabel, formatDateTime } from '@/lib/format';
+import ReadOnlyBadge from '@/app/_components/ReadOnlyBadge';
 
 // Dynamically import TrackingMapClient to avoid SSR leaflet window errors
 const TrackingMapClient = dynamic(() => import('@/app/_components/TrackingMapClient'), { 
   ssr: false, 
   loading: () => (
-    <div className="h-96 w-full bg-slate-100 dark:bg-slate-800 animate-pulse rounded-2xl flex items-center justify-center text-slate-400 text-sm font-bold">
-      Loading interactive logistics route map...
+    <div className="h-96 w-full bg-slate-100 dark:bg-slate-800 animate-pulse rounded-2xl flex items-center justify-center text-slate-600 dark:text-slate-400 text-sm font-bold">
+      Loading route map…
     </div>
   )
 });
@@ -43,6 +41,7 @@ export interface ShipmentItem {
   shippingStatus: string;
   currentCheckpoint: number;
   estimatedArrival: string | null;
+  approvedAt: string | null;
   createdAt: string;
   requestedBy: string;
   latitude: number;
@@ -77,14 +76,12 @@ interface TrackingClientProps {
   initialShipments: ShipmentItem[];
   recentScans: ScanRecord[];
   userRole: string;
-  userName: string;
 }
 
 export default function TrackingClient({
   initialShipments,
   recentScans: initialRecentScans,
   userRole,
-  userName,
 }: TrackingClientProps) {
   const [shipments, setShipments] = useState<ShipmentItem[]>(initialShipments);
   const [scans, setScans] = useState<ScanRecord[]>(initialRecentScans);
@@ -97,6 +94,11 @@ export default function TrackingClient({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [scanFeedback, setScanFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
+
+  // Scans saved elsewhere on the page or by a colleague arrive as new props.
+  useEffect(() => { setShipments(initialShipments); }, [initialShipments]);
+  useEffect(() => { setScans(initialRecentScans); }, [initialRecentScans]);
 
   const isAuditor = userRole === 'AUDITOR';
 
@@ -121,17 +123,14 @@ export default function TrackingClient({
   };
 
   const handleScan = async (targetIdOrSku: string, targetStep?: number) => {
-    if (isAuditor) {
-      alert('Auditors have read-only access and are restricted from scanning shipments (TC-RBAC-02).');
-      return;
-    }
+    if (isAuditor) return;
 
     const cleanInput = targetIdOrSku.trim().toUpperCase();
     if (!cleanInput) return;
 
     // Match by Request ID, Tracking Code, or SKU
     const matched = shipments.find(
-      s => s.id === cleanInput || 
+      s => s.id.toUpperCase() === cleanInput ||
            s.trackingCode.toUpperCase() === cleanInput || 
            s.sku.toUpperCase() === cleanInput ||
            s.id.slice(0, 8).toUpperCase() === cleanInput
@@ -139,78 +138,41 @@ export default function TrackingClient({
 
     if (!matched) {
       setScanFeedback({
-        message: `No active approved shipment found matching "${cleanInput}".`,
+        message: `No approved shipment matches "${cleanInput}".`,
         type: 'error'
       });
-      setTimeout(() => setScanFeedback(null), 3500);
       return;
     }
 
     const stepToSet = targetStep !== undefined ? targetStep : selectedStation;
     const checkpointInfo = LOGISTICS_CHECKPOINTS[stepToSet - 1];
 
-    playScanBeep();
     setBarcodeInput('');
 
     startTransition(async () => {
       try {
-        await scanShipmentCheckpoint({
+        const result = await scanShipmentCheckpointForClient({
           requestId: matched.id,
           checkpointStep: stepToSet,
-          notes: `Scanned at ${checkpointInfo.title} by ${userName}`,
         });
+        if (!result.ok) { setScanFeedback({ message: result.error, type: 'error' }); return; }
+        playScanBeep();
 
-        // Update local state for immediate reactive UI
-        setShipments(prev => prev.map(s => {
-          if (s.id === matched.id) {
-            return {
-              ...s,
-              currentCheckpoint: stepToSet,
-              shippingStatus: checkpointInfo.shippingStatus,
-              latitude: checkpointInfo.lat,
-              longitude: checkpointInfo.lng,
-              estimatedArrival: new Date(Date.now() + checkpointInfo.etaHours * 3600 * 1000).toISOString(),
-            };
-          }
-          return s;
-        }));
-
-        setScans(prev => [
-          {
-            id: `scan-${Date.now()}`,
-            requestId: matched.id,
-            trackingCode: matched.trackingCode,
-            itemName: matched.name,
-            checkpointStep: stepToSet,
-            checkpointName: checkpointInfo.title,
-            location: checkpointInfo.location,
-            action: checkpointInfo.action,
-            notes: `Scanned by ${userName}`,
-            scannedAt: new Date().toISOString(),
-            scannedBy: userName,
-          },
-          ...prev.slice(0, 9),
-        ]);
-
+        router.refresh();
         setActiveShipmentId(matched.id);
         setScanFeedback({
-          message: `Scanned: ${matched.name} arrived at [${checkpointInfo.title}]! Route & ETA updated.`,
+          message: `${matched.name}: ${checkpointInfo.title}. Saved.`,
           type: 'success'
         });
-      } catch (err: unknown) {
-        setScanFeedback({
-          message: err instanceof Error ? err.message : 'Scan failed',
-          type: 'error'
-        });
-      } finally {
-        setTimeout(() => setScanFeedback(null), 4000);
+      } catch {
+        setScanFeedback({ message: 'The connection was interrupted. Refresh to see whether the scan was saved.', type: 'error' });
       }
     });
   };
 
   const filteredShipments = useMemo(() => {
     return shipments.filter(s => {
-      if (statusFilter !== 'ALL' && s.shippingStatus !== statusFilter) return false;
+      if (statusFilter !== 'ALL' && (s.shippingStatus === 'DELIVERED') !== (statusFilter === 'DELIVERED')) return false;
       if (searchFilter.trim()) {
         const q = searchFilter.toLowerCase();
         return (
@@ -230,7 +192,7 @@ export default function TrackingClient({
 
   // Statistics
   const totalActive = shipments.length;
-  const inTransitCount = shipments.filter(s => s.shippingStatus === 'IN_TRANSIT').length;
+  const inTransitCount = shipments.filter(s => s.shippingStatus !== 'DELIVERED').length;
   const deliveredCount = shipments.filter(s => s.shippingStatus === 'DELIVERED').length;
 
   return (
@@ -238,23 +200,16 @@ export default function TrackingClient({
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-8 gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 dark:bg-blue-950/40 dark:text-blue-400 px-2.5 py-1 rounded-md">
-              E-Commerce Logistics Network
-            </span>
-          </div>
           <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white">
-            Logistics Tracking & Scanner
+            Tracking and scanner
           </h2>
-          <p className="text-slate-500 font-medium mt-1 dark:text-slate-400">
-            Real-time checkpoint scanning, transit updates, and carrier GPS tracking across Digos City corridor.
+          <p className="text-slate-600 font-medium mt-1 dark:text-slate-400">
+            Follow approved orders and record each checkpoint as they arrive.
           </p>
         </div>
 
         {isAuditor && (
-          <span className="flex items-center gap-2 px-4 py-2 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 rounded-lg text-xs font-bold shadow-sm">
-            <Shield className="w-4 h-4" /> Auditor Read-Only (TC-RBAC-02)
-          </span>
+          <ReadOnlyBadge />
         )}
       </div>
 
@@ -262,30 +217,30 @@ export default function TrackingClient({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
         <div className="p-5 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Active Shipments</p>
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Approved shipments</p>
             <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white">{totalActive}</h3>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
             <Package className="w-5 h-5" />
           </div>
         </div>
 
         <div className="p-5 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">En Route In-Transit</p>
-            <h3 className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">{inTransitCount}</h3>
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">On the way</p>
+            <h3 className="text-2xl font-extrabold text-indigo-700 dark:text-indigo-400">{inTransitCount}</h3>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-400 flex items-center justify-center">
             <Truck className="w-5 h-5" />
           </div>
         </div>
 
         <div className="p-5 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Delivered to Bay</p>
-            <h3 className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{deliveredCount}</h3>
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Delivered</p>
+            <h3 className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400">{deliveredCount}</h3>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
             <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
@@ -296,19 +251,15 @@ export default function TrackingClient({
         <div className="relative z-10">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 pb-6 border-b border-slate-800">
             <div>
-              <div className="flex items-center gap-2 text-blue-400 text-xs font-mono font-bold uppercase tracking-wider">
-                <Radio className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
-                Live Logistics Checkpoint Scanner
-              </div>
-              <h3 className="text-xl font-bold mt-1">Station Arrival & Sorting Terminal</h3>
-              <p className="text-slate-400 text-xs mt-0.5">
-                Scan parcels to instantly confirm hub arrival, recalculate ETA, and advance vehicle tracking.
+              <h3 className="text-xl font-bold mt-1">Record an arrival</h3>
+              <p className="text-slate-300 text-xs mt-0.5">
+                Choose the station you are at, then scan the label. The final station adds the units to stock.
               </p>
             </div>
 
             {/* Current Active Station Selector */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
-              <span className="text-xs font-semibold text-slate-400">Current Station:</span>
+              <span className="text-xs font-semibold text-slate-400">Station</span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-800/80 p-1 rounded-lg border border-slate-700">
                 {LOGISTICS_CHECKPOINTS.map((cp) => (
                   <button
@@ -318,7 +269,7 @@ export default function TrackingClient({
                     className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
                       selectedStation === cp.step
                         ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                     }`}
                   >
                     Step {cp.step}
@@ -334,6 +285,7 @@ export default function TrackingClient({
               <ScanBarcode className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
               <input
                 type="text"
+                aria-label="Shipment barcode or tracking ID"
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -343,7 +295,7 @@ export default function TrackingClient({
                   }
                 }}
                 disabled={isAuditor}
-                placeholder={isAuditor ? "Scanning disabled for Auditor (Read-only)" : "Scan barcode or enter Tracking ID / SKU (e.g. PF-TRK-...)"}
+                placeholder={isAuditor ? "Auditors cannot record scans" : "Scan barcode or enter Tracking ID / SKU (e.g. PF-TRK-...)"}
                 className="w-full pl-12 pr-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all disabled:opacity-50"
               />
             </div>
@@ -378,8 +330,8 @@ export default function TrackingClient({
               <span className="mx-2 text-slate-600">&bull;</span>
               <span className="text-slate-400">{LOGISTICS_CHECKPOINTS[selectedStation - 1].location}</span>
             </div>
-            <div className="text-slate-500 font-mono text-[11px]">
-              Hardware Barcode Scanners Supported (Auto-Enter)
+            <div className="text-slate-300">
+              Works with USB and Bluetooth barcode scanners
             </div>
           </div>
         </div>
@@ -395,12 +347,13 @@ export default function TrackingClient({
             {/* Filters */}
             <div className="flex flex-col gap-3 mb-4">
               <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600 dark:text-slate-400" />
                 <input
                   type="text"
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.target.value)}
-                  placeholder="Filter by tracking # or item name..."
+                  aria-label="Filter shipments"
+                  placeholder="Filter by tracking ID or item"
                   className="w-full pl-10 pr-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -413,7 +366,7 @@ export default function TrackingClient({
                     className={`px-3 py-1 rounded-md transition-colors ${
                       statusFilter === st 
                         ? 'bg-slate-900 dark:bg-slate-700 text-white' 
-                        : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700/50'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700/50'
                     }`}
                   >
                     {st === 'ALL' ? 'All Shipments' : st === 'IN_TRANSIT' ? 'In Transit' : 'Delivered'}
@@ -424,7 +377,7 @@ export default function TrackingClient({
 
             {/* List */}
             {filteredShipments.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-sm font-medium">
+              <div className="p-8 text-center text-slate-600 dark:text-slate-400 text-sm font-medium">
                 No shipments matching your filter.
               </div>
             ) : (
@@ -436,8 +389,7 @@ export default function TrackingClient({
                   return (
                     <div
                       key={shipment.id}
-                      onClick={() => setActiveShipmentId(shipment.id)}
-                      className={`p-4 rounded-xl border transition-all cursor-pointer ${
+                      className={`relative p-4 rounded-xl border transition-all cursor-pointer ${
                         isSelected 
                           ? 'border-blue-500 bg-blue-50/30 dark:bg-blue-950/20 shadow-sm ring-1 ring-blue-500/20' 
                           : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-800'
@@ -449,7 +401,7 @@ export default function TrackingClient({
                             {shipment.trackingCode}
                           </span>
                           <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-1">
-                            {shipment.name}
+                            <button type="button" aria-pressed={isSelected} onClick={() => setActiveShipmentId(shipment.id)} className="text-left after:absolute after:inset-0">{shipment.name}</button>
                           </h4>
                         </div>
                         <span className={`inline-flex px-2 py-0.5 rounded text-[11px] font-bold ${
@@ -457,22 +409,22 @@ export default function TrackingClient({
                             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
                             : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400'
                         }`}>
-                          {shipment.shippingStatus}
+                          {codeLabel(shipment.shippingStatus)}
                         </span>
                       </div>
 
-                      <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1 mb-3">
+                      <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1 mb-3">
                         <p><strong>SKU:</strong> {shipment.sku} &bull; <strong>Qty:</strong> {shipment.quantity} units</p>
                         <p className="flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <MapPin className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
                           <span className="truncate">Current: {currentCheckpointData.title}</span>
                         </p>
                       </div>
 
                       {/* Quick scan button */}
                       {!isAuditor && (
-                        <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
-                          <span className="text-[11px] text-slate-400">
+                        <div className="relative z-10 pt-2 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
+                          <span className="text-[11px] text-slate-600 dark:text-slate-400">
                             Stop {shipment.currentCheckpoint} of 4
                           </span>
                           <button
@@ -486,7 +438,7 @@ export default function TrackingClient({
                             className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-40 disabled:no-underline flex items-center gap-1"
                           >
                             <ScanBarcode className="w-3.5 h-3.5" />
-                            {shipment.currentCheckpoint >= 4 ? 'Fully Delivered' : `Scan Stop ${(shipment.currentCheckpoint || 1) + 1}`}
+                            {shipment.currentCheckpoint >= 4 ? 'Delivered' : `Scan Stop ${(shipment.currentCheckpoint || 1) + 1}`}
                           </button>
                         </div>
                       )}
@@ -506,7 +458,7 @@ export default function TrackingClient({
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
                   <div>
                     <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400">
-                      Active Manifest #{selectedShipment.trackingCode}
+                      {selectedShipment.trackingCode}
                     </span>
                     <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
                       {selectedShipment.name}
@@ -514,7 +466,7 @@ export default function TrackingClient({
                   </div>
                   <Link
                     href={`/dashboard/requests/${selectedShipment.id}`}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
                   >
                     View Request Details <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
@@ -522,6 +474,7 @@ export default function TrackingClient({
 
                 {/* Render the Leaflet route map */}
                 <TrackingMapClient
+                  key={selectedShipment.id}
                   requestId={selectedShipment.id}
                   itemName={selectedShipment.name}
                   itemSku={selectedShipment.sku}
@@ -529,16 +482,18 @@ export default function TrackingClient({
                   currentStock={selectedShipment.currentStock}
                   threshold={selectedShipment.threshold}
                   warehouseName={selectedShipment.warehouse}
-                  isApproved={true}
-                  initialCheckpoint={selectedShipment.currentCheckpoint || 1}
+                  currentCheckpoint={selectedShipment.currentCheckpoint}
+                  estimatedArrival={selectedShipment.estimatedArrival}
+                  approvedAt={selectedShipment.approvedAt}
+                  scans={selectedShipment.scans}
                   userRole={userRole}
                 />
               </div>
             </div>
           ) : (
-            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center text-slate-400">
-              <Truck className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
-              <p className="font-bold text-slate-700 dark:text-slate-300">Select a shipment to inspect live route and transit timeline.</p>
+            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center text-slate-600 dark:text-slate-400">
+              <Truck className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-400 mb-3" />
+              <p className="font-bold text-slate-700 dark:text-slate-300">No approved shipments yet. Approved requests appear here.</p>
             </div>
           )}
         </div>
@@ -548,21 +503,20 @@ export default function TrackingClient({
       <section className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
         <div className="p-5 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/50">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-slate-500" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Recent Checkpoint Scan Stream</h3>
+            <Clock className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Recent scans</h3>
           </div>
-          <span className="text-xs font-semibold text-slate-400">Live Audit-Verified</span>
         </div>
 
         {scans.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm">
+          <div className="p-8 text-center text-slate-600 dark:text-slate-400 text-sm">
             No scans recorded yet. Scan a parcel above to log station events.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[700px]">
               <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-700 text-xs font-bold text-slate-400">
+                <tr className="border-b border-slate-100 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-400">
                   <th className="px-5 py-3">Tracking Code</th>
                   <th className="px-5 py-3">Item</th>
                   <th className="px-5 py-3">Checkpoint / Hub</th>
@@ -585,14 +539,14 @@ export default function TrackingClient({
                     </td>
                     <td className="px-5 py-3">
                       <span className="inline-block px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold">
-                        {scan.action}
+                        {codeLabel(scan.action)}
                       </span>
                     </td>
-                    <td className="px-5 py-3 text-slate-500">
+                    <td className="px-5 py-3 text-slate-600 dark:text-slate-400">
                       {scan.scannedBy}
                     </td>
-                    <td className="px-5 py-3 text-slate-400 font-medium">
-                      {new Date(scan.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    <td className="px-5 py-3 text-slate-600 dark:text-slate-400 font-medium">
+                      {formatDateTime(scan.scannedAt)}
                     </td>
                   </tr>
                 ))}

@@ -1,34 +1,18 @@
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import prisma from '@/lib/prisma';
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
+import { getCurrentUser } from '@/lib/session';
 import { Boxes, LogOut } from 'lucide-react';
 import SidebarNav from '@/app/_components/SidebarNav';
 import TopHeaderNav, { NotificationItem } from '@/app/_components/TopHeaderNav';
+import DashboardShell from '@/app/_components/DashboardShell';
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = cookies();
-  let userId = cookieStore.get('session_user')?.value;
-  
-  if (!userId) {
-    const session = await getServerSession(authOptions);
-    if (session?.user?.email) {
-      let dbUser = await prisma.user.findUnique({ where: { email: session.user.email } });
-      if (dbUser) userId = dbUser.id;
-    }
-  }
-
-  if (!userId) redirect('/');
-
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    include: { organization: true }
-  });
+  const user = await getCurrentUser();
+  if (!user) redirect('/');
 
   if (!user || !user.organization) {
     return <div className="min-h-screen flex items-center justify-center p-6 text-center bg-slate-50">{children}</div>;
@@ -53,8 +37,9 @@ export default async function DashboardLayout({
   const urgentStockItems = await prisma.inventoryItem.findMany({
     where: {
       organizationId: user.organizationId as string,
-      stock: { lte: 10 }
+      stock: { lte: prisma.inventoryItem.fields.threshold }
     },
+    orderBy: { stock: 'asc' },
     take: 4
   });
 
@@ -63,7 +48,7 @@ export default async function DashboardLayout({
       notifications.push({
         id: `stock-zero-${item.id}`,
         title: `Out of Stock: ${item.name}`,
-        description: `Immediate restocking required. SKU ${item.sku} is at 0 units.`,
+        description: `SKU ${item.sku} has no units left.`,
         time: 'Critical',
         type: 'urgent',
         link: '/dashboard/inventory'
@@ -72,7 +57,7 @@ export default async function DashboardLayout({
       notifications.push({
         id: `stock-low-${item.id}`,
         title: `Low Stock: ${item.name}`,
-        description: `Current stock (${item.stock}) is at or below threshold (${item.threshold}).`,
+        description: `${item.stock} units left. Reorder level is ${item.threshold}.`,
         time: 'Warning',
         type: 'warning',
         link: '/dashboard/inventory'
@@ -92,16 +77,15 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex font-sans transition-colors duration-300">
-      {/* Sidebar */}
-      <aside className="w-60 bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 p-5 flex flex-col shrink-0 transition-colors duration-300">
+    <DashboardShell sidebar={
+      <aside className="w-full min-h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 p-5 flex flex-col shrink-0">
         <div className="flex items-center gap-2.5 mb-8">
           <div className="w-8 h-8 bg-slate-900 dark:bg-slate-700 rounded-lg flex items-center justify-center text-white">
             <Boxes className="w-4 h-4" />
           </div>
           <div>
             <h1 className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">ProcureFlow</h1>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">{user.organization.name}</p>
+            <p className="text-[10px] text-slate-600 dark:text-slate-400 font-medium">{user.organization.name}</p>
           </div>
         </div>
 
@@ -115,7 +99,7 @@ export default async function DashboardLayout({
           </form>
         </div>
       </aside>
-
+    }>
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Interactive Top Header with Notifications and User Profile Dropdown */}
@@ -130,10 +114,10 @@ export default async function DashboardLayout({
         />
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-6 lg:p-8">
+        <main id="main-content" className="flex-1 min-w-0 overflow-x-hidden p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>
-    </div>
+    </DashboardShell>
   );
 }

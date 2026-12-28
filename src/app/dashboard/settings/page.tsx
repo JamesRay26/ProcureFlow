@@ -1,31 +1,12 @@
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import prisma from '@/lib/prisma';
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
+import { getCurrentUser } from '@/lib/session';
 import SettingsClient from './SettingsClient';
 
 export default async function SettingsPage() {
-  const session = await getServerSession(authOptions);
-  const cookieStore = cookies();
-  const manualUserId = cookieStore.get('session_user')?.value;
-
-  if (!session && !manualUserId) {
-    redirect('/');
-  }
-
-  let user = null;
-  if (session?.user?.email) {
-    user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      include: { organization: { include: { members: true } } }
-    });
-  } else if (manualUserId) {
-    user = await prisma.user.findUnique({
-      where: { id: manualUserId },
-      include: { organization: { include: { members: true } } }
-    });
-  }
+  const current = await getCurrentUser();
+  if (!current) redirect('/');
+  const user = await prisma.user.findUnique({ where: { id: current.id }, include: { organization: { include: { members: true } } } });
 
   if (!user || !user.organization) redirect('/dashboard');
 

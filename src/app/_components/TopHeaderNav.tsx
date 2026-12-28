@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { 
   Bell, 
   ChevronDown, 
@@ -39,7 +38,6 @@ interface TopHeaderNavProps {
 }
 
 export default function TopHeaderNav({ user, notifications: initialNotifications = [] }: TopHeaderNavProps) {
-  const router = useRouter();
   const [isBellOpen, setIsBellOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
@@ -47,6 +45,9 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
 
   const bellRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+
+  // Refreshed server data replaces the list after an action or navigation.
+  useEffect(() => { setNotifications(initialNotifications); setUnreadCount(initialNotifications.length); }, [initialNotifications]);
 
   // Close dropdowns when clicking outside
   useEffect(() => {
@@ -58,8 +59,12 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
         setIsProfileOpen(false);
       }
     }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') { setIsBellOpen(false); setIsProfileOpen(false); }
+    }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => { document.removeEventListener('mousedown', handleClickOutside); document.removeEventListener('keydown', handleEscape); };
   }, []);
 
   const markAllAsRead = () => {
@@ -84,16 +89,17 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
   };
 
   return (
-    <header className="h-16 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-8 shrink-0 transition-colors duration-300 z-30">
+    <header className="h-16 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between pl-20 pr-3 md:px-8 shrink-0 transition-colors duration-300 z-30">
       {/* Search Input */}
-      <div className="relative w-72 md:w-80">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+      <form action="/dashboard/requests" className="relative w-full max-w-80 mr-3">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600 dark:text-slate-400" />
         <input 
           type="text" 
-          placeholder="Search requests, items, or IDs..." 
+          name="q" aria-label="Search requests"
+          placeholder="Search requests" 
           className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all placeholder:text-slate-400"
         />
-      </div>
+      </form>
 
       <div className="flex items-center gap-3">
         {/* Notification Bell Dropdown */}
@@ -105,11 +111,12 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
               setIsProfileOpen(false);
             }}
             aria-label="Notifications"
-            className="relative p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
+            aria-expanded={isBellOpen}
+            className="relative p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
           >
             <Bell className="w-[18px] h-[18px]" />
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-red-500 text-[10px] font-bold text-white rounded-full flex items-center justify-center border-2 border-white dark:border-slate-950">
+              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-red-600 text-[10px] font-bold text-white rounded-full flex items-center justify-center border-2 border-white dark:border-slate-950">
                 {unreadCount}
               </span>
             )}
@@ -138,8 +145,8 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                   {notifications.length > 0 && (
                     <button 
                       onClick={clearAllNotifications} 
-                      className="text-slate-400 hover:text-red-500 transition-colors p-1"
-                      title="Clear all"
+                      className="text-slate-600 dark:text-slate-400 hover:text-red-500 transition-colors p-1"
+                      aria-label="Clear notifications"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -149,7 +156,7 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
 
               <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">
                 {notifications.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 text-sm">
+                  <div className="p-8 text-center text-slate-600 dark:text-slate-400 text-sm">
                     <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-500/60 mb-2" />
                     No new notifications
                   </div>
@@ -162,8 +169,8 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                       className="p-3 flex gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group block"
                     >
                       <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                        n.type === 'urgent' ? 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400' :
-                        n.type === 'warning' ? 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400' :
+                        n.type === 'urgent' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' :
+                        n.type === 'warning' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' :
                         'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
                       }`}>
                         {n.type === 'urgent' ? <AlertTriangle className="w-3.5 h-3.5" /> :
@@ -175,9 +182,9 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                           <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400">
                             {n.title}
                           </p>
-                          <span className="text-[10px] text-slate-400 shrink-0 ml-2">{n.time}</span>
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400 shrink-0 ml-2">{n.time}</span>
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 mt-0.5">
                           {n.description}
                         </p>
                       </div>
@@ -192,7 +199,7 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                   onClick={() => setIsBellOpen(false)}
                   className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                 >
-                  View Inventory Alerts &rarr;
+                  View inventory
                 </Link>
               </div>
             </div>
@@ -207,6 +214,7 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
               setIsProfileOpen(!isProfileOpen);
               setIsBellOpen(false);
             }}
+            aria-label="Open account menu" aria-expanded={isProfileOpen}
             className="flex items-center gap-3 pl-3 border-l border-slate-200 dark:border-slate-800 text-left hover:opacity-90 transition-opacity"
           >
             <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center font-semibold text-xs">
@@ -216,11 +224,11 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
                 {user.name}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
                 {formatRole(user.role)}
               </p>
             </div>
-            <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isProfileOpen ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-slate-400 transition-transform duration-200 ${isProfileOpen ? 'rotate-180' : ''}`} />
           </button>
 
           {isProfileOpen && (
@@ -229,7 +237,7 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
               <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
                 <p className="text-sm font-semibold text-slate-900 dark:text-white leading-tight">{user.name}</p>
                 {user.email && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{user.email}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate mt-0.5">{user.email}</p>
                 )}
                 {user.orgName && (
                   <span className="inline-block mt-2 px-2 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-md">
@@ -245,23 +253,23 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                   onClick={() => setIsProfileOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  <Settings className="w-4 h-4 text-slate-400" />
+                  <Settings className="w-4 h-4 text-slate-600 dark:text-slate-400" />
                   Account Settings
                 </Link>
-                <Link 
+                {user.role === 'ADMIN' && <Link 
                   href="/dashboard/team"
                   onClick={() => setIsProfileOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  <Users className="w-4 h-4 text-slate-400" />
+                  <Users className="w-4 h-4 text-slate-600 dark:text-slate-400" />
                   Team Management
-                </Link>
+                </Link>}
                 <Link 
                   href="/dashboard/inventory"
                   onClick={() => setIsProfileOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  <Package className="w-4 h-4 text-slate-400" />
+                  <Package className="w-4 h-4 text-slate-600 dark:text-slate-400" />
                   Inventory Items
                 </Link>
                 <Link 
@@ -269,7 +277,7 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                   onClick={() => setIsProfileOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  <FileText className="w-4 h-4 text-slate-400" />
+                  <FileText className="w-4 h-4 text-slate-600 dark:text-slate-400" />
                   Procurement Requests
                 </Link>
               </div>
@@ -279,7 +287,7 @@ export default function TopHeaderNav({ user, notifications: initialNotifications
                 <form action="/api/auth/logout" method="POST">
                   <button 
                     type="submit"
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors"
                   >
                     <LogOut className="w-4 h-4" />
                     Sign Out

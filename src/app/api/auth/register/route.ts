@@ -1,35 +1,41 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import prisma from '@/lib/prisma';
-import { cookies } from 'next/headers';
+import { registrationSchema } from '@/lib/validations';
+import { issueCredentialSession } from '@/lib/credential-sessions';
+import { protectFormRequest, rateLimit, readForm, limitRequest } from '@/lib/request-security';
 
 export async function POST(request: Request) {
+  const denied = protectFormRequest(request);
+  if (denied) return denied;
+  if (process.env.ALLOW_PUBLIC_REGISTRATION !== 'true' && process.env.NODE_ENV !== 'test') return NextResponse.json({ error: 'Registration is invite-only', code: 'REGISTRATION_DISABLED' }, { status: 403 });
   try {
-    const formData = await request.formData();
-    const accountType = formData.get('accountType') as string; // 'admin' or 'employee'
-    const email = formData.get('email') as string;
-    const password = formData.get('password') as string;
-    const name = formData.get('name') as string || 'User';
+    if (!await limitRequest(request, 'registration', 10)) return NextResponse.json({ error: 'Try again later', code: 'RATE_LIMITED' }, { status: 429 });
+    const formData = await readForm(request);
+    const parsed = registrationSchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) return NextResponse.redirect(new URL('/?error=invalid_registration', process.env.NEXTAUTH_URL || request.url), 303);
+    const { accountType, email, password, name } = parsed.data;
+    if (!await rateLimit(`registration:${email}`, Date.now(), 5)) return NextResponse.redirect(new URL('/?error=rate_limited', process.env.NEXTAUTH_URL || request.url), 303);
 
     if (!email || !password) {
-      return NextResponse.redirect(new URL('/?error=missing_fields', request.url));
+      return NextResponse.redirect(new URL('/?error=missing_fields', process.env.NEXTAUTH_URL || request.url), 303);
     }
 
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
-      return NextResponse.redirect(new URL('/?error=email_exists', request.url));
+      return NextResponse.redirect(new URL('/?error=email_exists', process.env.NEXTAUTH_URL || request.url), 303);
     }
 
     // Hash password
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(password, 12);
 
     let newUser;
 
     if (accountType === 'admin') {
-      const companyName = formData.get('companyName') as string;
+      const companyName = parsed.data.companyName;
       if (!companyName) {
-        return NextResponse.redirect(new URL('/?error=missing_company', request.url));
+        return NextResponse.redirect(new URL('/?error=missing_company', process.env.NEXTAUTH_URL || request.url), 303);
       }
       
       // Create Organization and Admin User
@@ -50,25 +56,12 @@ export async function POST(request: Request) {
       });
     }
 
-    const response = NextResponse.redirect(new URL('/dashboard', request.url), 303);
-    response.cookies.set('session_user', newUser.id, { 
-      httpOnly: true, 
-      path: '/',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7
-    });
-    if (newUser.organizationId) {
-      response.cookies.set('session_org', newUser.organizationId, { 
-        httpOnly: true, 
-        path: '/',
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 7
-      });
-    }
+    const response = NextResponse.redirect(new URL('/dashboard', process.env.NEXTAUTH_URL || request.url), 303);
+    await issueCredentialSession(response, newUser.id);
     return response;
 
   } catch (error) {
     console.error("Registration Error:", error);
-    return NextResponse.redirect(new URL('/?error=server_error', request.url));
+    return NextResponse.redirect(new URL('/?error=server_error', process.env.NEXTAUTH_URL || request.url), 303);
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { updateRequestDetails } from '@/app/actions';
+import { updateRequestDetailsForClient } from '@/app/actions';
 import { Save, AlertCircle, Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
@@ -30,20 +30,17 @@ export default function EditRequestForm({
     setSuccess(false);
 
     const formData = new FormData(e.currentTarget);
-    const qty = parseInt(formData.get('quantity') as string);
+    const qty = Number(formData.get('quantity'));
     const priority = formData.get('priority') as string;
     const justification = formData.get('justification') as string;
 
     try {
-      await updateRequestDetails(requestId, qty, priority, justification);
+      const result = await updateRequestDetailsForClient(requestId, qty, priority, justification);
+      if (!result.ok) { setError(result.error); return; }
       setSuccess(true);
       router.refresh();
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('An unknown error occurred');
-      }
+    } catch {
+      setError('The connection was interrupted. Refresh to see whether your changes were saved.');
     } finally {
       setLoading(false);
     }
@@ -52,37 +49,33 @@ export default function EditRequestForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
-        <h4 className="text-sm font-bold text-slate-500 uppercase tracking-wider">
-          {isReturned ? 'Correct & Resubmit Request' : 'Edit Request'}
+        <h4 className="text-sm font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+          {isReturned ? 'Correct this request' : 'Edit request'}
         </h4>
-        {isReturned && (
-          <span className="text-[10px] font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200">
-            TC-RW-05 Resubmission
-          </span>
-        )}
       </div>
       
       {error && (
-        <div className="p-3 bg-red-50 text-red-600 rounded-lg text-sm flex items-center gap-2">
+        <div role="alert" className="p-3 bg-red-50 text-red-700 dark:text-red-400 rounded-lg text-sm flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" /> {error}
         </div>
       )}
       
       {success && (
-        <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg text-sm flex items-center gap-2">
+        <div role="status" className="p-3 bg-emerald-50 text-emerald-800 rounded-lg text-sm flex items-center gap-2">
           <Save className="w-4 h-4 shrink-0" />
           {isReturned 
-            ? 'Request corrected and resubmitted to Pending Approval (TC-RW-05)!'
-            : 'Changes saved successfully!'}
+            ? 'Request resubmitted for approval.'
+            : 'Changes saved.'}
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Quantity</label>
+          <label htmlFor="edit-quantity" className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Quantity</label>
           <input 
             type="number" 
             name="quantity" 
+            id="edit-quantity" step={1} max={1000000}
             defaultValue={initialQty} 
             min="1"
             className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100"
@@ -90,9 +83,10 @@ export default function EditRequestForm({
           />
         </div>
         <div>
-          <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Priority</label>
+          <label htmlFor="edit-priority" className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Priority</label>
           <select 
             name="priority" 
+            id="edit-priority"
             defaultValue={initialPriority}
             className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100"
           >
@@ -104,9 +98,10 @@ export default function EditRequestForm({
       </div>
 
       <div>
-        <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Justification / Notes</label>
+        <label htmlFor="edit-justification" className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Justification / Notes</label>
         <textarea 
           name="justification" 
+          id="edit-justification" required maxLength={2000}
           defaultValue={initialJustification}
           rows={3}
           className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100 text-sm"
@@ -123,7 +118,7 @@ export default function EditRequestForm({
             'Processing...'
           ) : isReturned ? (
             <>
-              <Send className="w-4 h-4" /> Save & Resubmit (TC-RW-05)
+              <Send className="w-4 h-4" /> Save & Resubmit
             </>
           ) : (
             <>
