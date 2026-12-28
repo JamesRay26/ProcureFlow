@@ -22,6 +22,7 @@ export interface ApprovalRequestItem {
   justification: string;
   initials: string;
   decision?: string;
+  isOwn: boolean;
   stock: number;
   maxStock: number;
   threshold: number;
@@ -421,14 +422,16 @@ export default function ApprovalsClient({
                     >
                       <RotateCcw className="w-4 h-4" /> Return for Correction
                     </button>
-                    <button 
+                    {selectedReq.isOwn ? (
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 px-2">You created this request, so another manager must approve it.</span>
+                    ) : <button 
                       type="button"
                       onClick={() => handleAction('approve')}
                       disabled={loading}
                       className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 whitespace-nowrap bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20 transition-all hover:-translate-y-0.5 disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" /> Approve Request
-                    </button>
+                    </button>}
                   </div>
                 </>
               ) : isAuditor ? (

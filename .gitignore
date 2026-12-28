@@ -51,3 +51,4 @@ next-env.d.ts
 # local release-gate output
 verify-log.txt
 commit-log.txt
+push-log.txt

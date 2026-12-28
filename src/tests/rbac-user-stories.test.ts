@@ -94,6 +94,11 @@ describe('Acceptance cases (RBAC.docx)', () => {
     expect(entry.userId).toBe(managerId); expect(entry.description).toContain('PENDING -> APPROVED');
     expect(await stock()).toBe(100); // Stock rises on receipt, not on approval.
   });
+  it('a manager cannot approve a request they created', async () => {
+    const own = await prisma.request.create({ data: { quantity: 5, priority: 'Low', justification: 'Own request', itemId, requestedById: managerId, organizationId: orgId } });
+    as('manager'); expect(failed(await decideRequestForClient('approve', own.id, ''))).toContain('cannot approve a request you created');
+    expect((await find(own.id)).status).toBe('PENDING');
+  });
   it('TC-RW-04: rejection needs a reason and records it', async () => {
     const request = await pending(); as('manager');
     expect(failed(await decideRequestForClient('reject', request.id, '  '))).toContain('reason is required');

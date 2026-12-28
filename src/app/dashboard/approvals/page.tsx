@@ -40,6 +40,7 @@ export default async function ApprovalsPage() {
     price: req.item.unitCost === null ? 'Not set' : formatPeso(Number(req.item.unitCost) * req.quantity),
     desc: `${req.item.sku}, ${req.item.category}`,
     qty: req.quantity,
+    isOwn: req.requestedById === user.id,
     requesterRole: roleLabel(req.requestedBy.role),
     email: req.requestedBy.email,
     justification: req.justification || 'No justification provided.',

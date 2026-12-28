@@ -290,6 +290,10 @@ export async function approveRequest(requestId: string, notes?: string) {
     if (req.status !== 'PENDING') {
       throw new ActionError('Only pending requests can be approved.');
     }
+    // Separation of duties: another manager must approve a manager's own request.
+    if (req.requestedById === user.id) {
+      throw new ActionError('Forbidden: You cannot approve a request you created. Another Procurement Manager must approve it.');
+    }
 
     const previousStatus = req.status;
 
