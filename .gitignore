@@ -52,3 +52,6 @@ next-env.d.ts
 verify-log.txt
 commit-log.txt
 push-log.txt
+deploy-log.txt
+deploy-setup.mjs
+*.bat

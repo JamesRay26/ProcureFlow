@@ -5,7 +5,10 @@
 import { PrismaClient } from '@prisma/client';
 
 const prismaClientSingleton = () => {
-  return new PrismaClient();
+  // Neon's integration provides POSTGRES_PRISMA_URL: the pooled address with Prisma's
+  // pgbouncer flag. Elsewhere DATABASE_URL is used.
+  const pooled = process.env.POSTGRES_PRISMA_URL;
+  return pooled ? new PrismaClient({ datasourceUrl: pooled }) : new PrismaClient();
 };
 
 const globalForPrisma = globalThis as unknown as { prisma?: ReturnType<typeof prismaClientSingleton> };

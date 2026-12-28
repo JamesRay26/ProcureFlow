@@ -6,7 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "demo": "node scripts/dev.mjs --demo",
     "build": "next build",
-    "vercel-build": "node scripts/check-environment.mjs && prisma generate && next build",
+    "vercel-build": "node scripts/vercel-build.mjs",
     "test:e2e": "node scripts/browser.mjs",
     "bootstrap:admin": "node scripts/bootstrap-admin.mjs",
     "test:restore": "node scripts/restore-drill.mjs",
