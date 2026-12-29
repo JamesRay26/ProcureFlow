@@ -1,6 +1,6 @@
 # Release decision
 
-**Status: live since 29 December 2026. Hosted acceptance is partly complete.**
+**Status: live since 29 December 2026. The main request flow passed on the live site on 30 December 2026.**
 
 ## Implemented / locally verified
 - [x] PostgreSQL schema/migrations, real PostgreSQL integration tests and explicit archive of old SQLite migrations/data.

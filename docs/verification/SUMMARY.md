@@ -18,7 +18,7 @@
 The run used a Linux workspace where Prisma's native engine could not be downloaded. The same Prisma version ran through its WebAssembly engine and the `pg` driver, and the migration SQL was applied directly. PostgreSQL was real. The full gate was then repeated on Windows with the native engine before commit 4f7547b on 29 December 2026. The component tests, Lighthouse, focus and header checks were run in the Linux workspace on 30 December 2026.
 
 ## Not verified
-- Checked on the live site: Google sign-in, health, invite-only registration, maintenance protection, adding an item, submitting a request and sending an invitation. Not yet checked there: approval, shipment receipt and password recovery.
+- Checked on the live site: Google sign-in, health, invite-only registration, maintenance protection, adding an item, inviting a manager by email, submitting and approving a request, recording its delivery (stock 10 to 15) and the audit log. Not yet checked there: password recovery.
 - Map background tiles: OpenStreetMap was not reachable from the test workspace.
 - Screen readers, Safari and Firefox. Automated checks do not amount to WCAG certification.
 - Docker image. It is optional for the Vercel path.
