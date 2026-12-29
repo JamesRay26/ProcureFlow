@@ -1,0 +1,59 @@
+   ▲ Next.js 15.5.29
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 4.7s
+   Linting and checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/30) ...
+   Generating static pages (7/30) 
+   Generating static pages (14/30) 
+   Generating static pages (22/30) 
+ ✓ Generating static pages (30/30)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                 Size  First Load JS
+┌ ƒ /                                    15.4 kB         119 kB
+├ ○ /_not-found                            172 B         103 kB
+├ ƒ /api/accept-invite                     172 B         103 kB
+├ ƒ /api/audit-log/export                  172 B         103 kB
+├ ƒ /api/auth/[...nextauth]                172 B         103 kB
+├ ƒ /api/auth/forgot-password              172 B         103 kB
+├ ƒ /api/auth/login                        172 B         103 kB
+├ ƒ /api/auth/logout                       172 B         103 kB
+├ ƒ /api/auth/refresh                      172 B         103 kB
+├ ƒ /api/auth/register                     172 B         103 kB
+├ ƒ /api/auth/reset-password               172 B         103 kB
+├ ƒ /api/health                            172 B         103 kB
+├ ƒ /api/internal/maintenance              172 B         103 kB
+├ ƒ /api/inventory                         172 B         103 kB
+├ ƒ /api/invite-user                       172 B         103 kB
+├ ƒ /api/register-company                  172 B         103 kB
+├ ƒ /auth/accept-invite                  1.47 kB         105 kB
+├ ○ /auth/forgot-password                1.17 kB         108 kB
+├ ƒ /auth/reset-password                 1.17 kB         108 kB
+├ ○ /auth/session-refresh                  895 B         108 kB
+├ ƒ /dashboard                            1.5 kB         108 kB
+├ ƒ /dashboard/approvals                 7.09 kB         114 kB
+├ ƒ /dashboard/audit-log                   169 B         107 kB
+├ ƒ /dashboard/inventory                 9.74 kB         116 kB
+├ ƒ /dashboard/inventory/[id]              128 B         111 kB
+├ ƒ /dashboard/inventory/new               128 B         111 kB
+├ ƒ /dashboard/invite-success              172 B         103 kB
+├ ƒ /dashboard/requests                   1.5 kB         108 kB
+├ ƒ /dashboard/requests/[id]             2.06 kB         112 kB
+├ ƒ /dashboard/requests/new              5.57 kB         112 kB
+├ ƒ /dashboard/settings                  7.18 kB         111 kB
+├ ƒ /dashboard/team                       1.5 kB         108 kB
+└ ƒ /dashboard/tracking                  6.13 kB         116 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/1255-b84741b894bb9354.js      46.6 kB
+  ├ chunks/4bd1b696-f785427dddbba9fb.js  54.2 kB
+  └ other shared chunks (total)           2.5 kB
+
+
+ƒ Middleware                             34.6 kB
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

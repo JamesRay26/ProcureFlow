@@ -1,0 +1,249 @@
+{
+  "timestamp": "2026-12-16T00:12:45.023Z",
+  "checks": [
+    {
+      "name": "Database health endpoint",
+      "pass": true
+    },
+    {
+      "name": "Unauthenticated inventory denied",
+      "pass": true
+    },
+    {
+      "name": "Forged plain user-ID cookie denied",
+      "pass": true
+    },
+    {
+      "name": "Cross-origin login denied",
+      "pass": true
+    },
+    {
+      "name": "Invalid login returns safe GET redirect",
+      "pass": true
+    },
+    {
+      "name": "admin: login (303, http://127.0.0.1:3127/dashboard)",
+      "pass": true
+    },
+    {
+      "name": "admin: secure session flags",
+      "pass": true
+    },
+    {
+      "name": "admin: authenticated inventory",
+      "pass": true
+    },
+    {
+      "name": "admin: /dashboard",
+      "pass": true
+    },
+    {
+      "name": "admin: /dashboard/inventory",
+      "pass": true
+    },
+    {
+      "name": "admin: /dashboard/requests",
+      "pass": true
+    },
+    {
+      "name": "admin: /dashboard/tracking",
+      "pass": true
+    },
+    {
+      "name": "admin: /dashboard/audit-log",
+      "pass": true
+    },
+    {
+      "name": "admin: /dashboard/settings",
+      "pass": true
+    },
+    {
+      "name": "admin: tenant data available",
+      "pass": true
+    },
+    {
+      "name": "admin: audit export",
+      "pass": true
+    },
+    {
+      "name": "admin: team access guard",
+      "pass": true
+    },
+    {
+      "name": "Unconfigured invitation service fails clearly",
+      "pass": true
+    },
+    {
+      "name": "admin: logout",
+      "pass": true
+    },
+    {
+      "name": "manager: login (303, http://127.0.0.1:3127/dashboard)",
+      "pass": true
+    },
+    {
+      "name": "manager: secure session flags",
+      "pass": true
+    },
+    {
+      "name": "manager: authenticated inventory",
+      "pass": true
+    },
+    {
+      "name": "manager: /dashboard",
+      "pass": true
+    },
+    {
+      "name": "manager: /dashboard/inventory",
+      "pass": true
+    },
+    {
+      "name": "manager: /dashboard/requests",
+      "pass": true
+    },
+    {
+      "name": "manager: /dashboard/tracking",
+      "pass": true
+    },
+    {
+      "name": "manager: /dashboard/audit-log",
+      "pass": true
+    },
+    {
+      "name": "manager: /dashboard/settings",
+      "pass": true
+    },
+    {
+      "name": "manager: tenant data available",
+      "pass": true
+    },
+    {
+      "name": "manager: audit export",
+      "pass": true
+    },
+    {
+      "name": "manager: team access guard",
+      "pass": true
+    },
+    {
+      "name": "manager: logout",
+      "pass": true
+    },
+    {
+      "name": "staff: login (303, http://127.0.0.1:3127/dashboard)",
+      "pass": true
+    },
+    {
+      "name": "staff: secure session flags",
+      "pass": true
+    },
+    {
+      "name": "staff: authenticated inventory",
+      "pass": true
+    },
+    {
+      "name": "staff: /dashboard",
+      "pass": true
+    },
+    {
+      "name": "staff: /dashboard/inventory",
+      "pass": true
+    },
+    {
+      "name": "staff: /dashboard/requests",
+      "pass": true
+    },
+    {
+      "name": "staff: /dashboard/tracking",
+      "pass": true
+    },
+    {
+      "name": "staff: /dashboard/audit-log",
+      "pass": true
+    },
+    {
+      "name": "staff: /dashboard/settings",
+      "pass": true
+    },
+    {
+      "name": "staff: tenant data available",
+      "pass": true
+    },
+    {
+      "name": "staff: audit export",
+      "pass": true
+    },
+    {
+      "name": "staff: team access guard",
+      "pass": true
+    },
+    {
+      "name": "Staff cannot open approval queue",
+      "pass": true
+    },
+    {
+      "name": "staff: logout",
+      "pass": true
+    },
+    {
+      "name": "auditor: login (303, http://127.0.0.1:3127/dashboard)",
+      "pass": true
+    },
+    {
+      "name": "auditor: secure session flags",
+      "pass": true
+    },
+    {
+      "name": "auditor: authenticated inventory",
+      "pass": true
+    },
+    {
+      "name": "auditor: /dashboard",
+      "pass": true
+    },
+    {
+      "name": "auditor: /dashboard/inventory",
+      "pass": true
+    },
+    {
+      "name": "auditor: /dashboard/requests",
+      "pass": true
+    },
+    {
+      "name": "auditor: /dashboard/tracking",
+      "pass": true
+    },
+    {
+      "name": "auditor: /dashboard/audit-log",
+      "pass": true
+    },
+    {
+      "name": "auditor: /dashboard/settings",
+      "pass": true
+    },
+    {
+      "name": "auditor: tenant data available",
+      "pass": true
+    },
+    {
+      "name": "auditor: audit export",
+      "pass": true
+    },
+    {
+      "name": "auditor: team access guard",
+      "pass": true
+    },
+    {
+      "name": "auditor: logout",
+      "pass": true
+    },
+    {
+      "name": "New workspace registration",
+      "pass": true
+    },
+    {
+      "name": "Security headers",
+      "pass": true
+    }
+  ]
+}

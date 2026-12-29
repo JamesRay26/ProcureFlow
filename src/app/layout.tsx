@@ -6,8 +6,9 @@ import { Providers } from "./providers";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "ProcureFlow Enterprise",
-  description: "Secure B2B Inventory Management System",
+  title: { default: "ProcureFlow Enterprise", template: "%s | ProcureFlow" },
+  description: "Procurement requests, approvals and inventory in one place.",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

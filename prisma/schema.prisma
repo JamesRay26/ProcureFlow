@@ -1,10 +1,14 @@
+// Week 7 Backend & Database Lead Audit Compliance Schema
+// CS 490 Senior Capstone
+
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Organization {
@@ -16,6 +20,8 @@ model Organization {
   inventoryItems InventoryItem[]
   requests       Request[]
   auditLogs      AuditLog[]
+  scans          ShipmentScan[]
+  allocations    InventoryAllocation[]
 }
 
 model User {
@@ -27,7 +33,16 @@ model User {
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id])
   requests       Request[]     @relation("RequestsCreated")
+  reviews        Request[]     @relation("RequestsReviewed")
   auditLogs      AuditLog[]
+  scans          ShipmentScan[]
+  allocations    InventoryAllocation[]
+  sessions       CredentialSession[]
+  resetTokens    PasswordResetToken[]
+  authVersion    Int @default(0)
+
+  // Week 7 Checklist: Strategic B-Tree Indexing on Foreign Keys
+  @@index([organizationId])
 }
 
 model Invitation {
@@ -38,6 +53,9 @@ model Invitation {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
   expiresAt      DateTime
+
+  // Week 7 Checklist: Strategic B-Tree Indexing on Foreign Keys
+  @@index([organizationId])
 }
 
 model InventoryItem {
@@ -49,11 +67,16 @@ model InventoryItem {
   maxStock       Int          @default(100)
   threshold      Int          @default(10)
   warehouse      String
+  unitCost       Decimal?     @db.Decimal(12, 2) // PHP per unit; blank when not yet known
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
   requests       Request[]
+  allocations    InventoryAllocation[]
   
   @@unique([sku, organizationId])
+  // Week 7 Checklist: Strategic B-Tree Indexing & Left-Prefix Compound Index
+  @@index([organizationId])
+  @@index([organizationId, stock])
 }
 
 model Request {
@@ -61,9 +84,22 @@ model Request {
   quantity       Int
   priority       String        // Low, Medium, High
   justification  String?
-  status         String        @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewNotes    String?       // Manager feedback for Rejections or Returns (TC-RW-04, TC-RW-05)
+  status         String        @default("PENDING") // PENDING, APPROVED, REJECTED, RETURNED
   createdAt      DateTime      @default(now())
   
+  // Tracking & Shipping
+  shippingStatus String?       // PREPARING, SHIPPED, IN_TRANSIT, DELIVERED
+  estimatedArrival DateTime?
+  latitude       Float?
+  longitude      Float?
+  currentCheckpoint Int        @default(1)
+  
+  // Latest manager decision (TC-RW-03 to TC-RW-05)
+  reviewedAt     DateTime?
+  reviewedById   String?
+  reviewedBy     User?         @relation("RequestsReviewed", fields: [reviewedById], references: [id])
+
   // Relations
   itemId         String
   item           InventoryItem @relation(fields: [itemId], references: [id])
@@ -73,6 +109,14 @@ model Request {
   
   organizationId String
   organization   Organization  @relation(fields: [organizationId], references: [id])
+  scans          ShipmentScan[]
+
+  // Week 7 Checklist: Strategic B-Tree Indexing on Foreign Keys & Left-Prefix Compound Index
+  @@index([organizationId])
+  @@index([itemId])
+  @@index([requestedById])
+  @@index([reviewedById])
+  @@index([organizationId, status])
 }
 
 model AuditLog {
@@ -88,4 +132,80 @@ model AuditLog {
   
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
+
+  // Week 7 Checklist: Strategic B-Tree Indexing on Foreign Keys
+  @@index([organizationId])
+  @@index([userId])
+  @@index([requestId])
+}
+
+model ShipmentScan {
+  id             String       @id @default(uuid())
+  requestId      String
+  request        Request      @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  checkpointStep Int          // 1: Regional Depot, 2: Digos North Sorting Hub, 3: Quezon Ave Gateway, 4: Digos Central Warehouse
+  checkpointName String
+  location       String
+  action         String       // CHECK_IN, SORTED, DISPATCHED, DELIVERED
+  notes          String?
+  latitude       Float
+  longitude      Float
+  scannedAt      DateTime     @default(now())
+  
+  scannedById    String
+  scannedBy      User         @relation(fields: [scannedById], references: [id])
+  
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([requestId])
+  @@index([organizationId])
+  @@index([scannedById])
+}
+
+// Tenant and actor IDs are retained as immutable allocation evidence.
+model InventoryAllocation {
+  id             String   @id @default(uuid())
+  organizationId String
+  itemId         String
+  userId         String
+  quantity       Int
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  item           InventoryItem @relation(fields: [itemId], references: [id])
+  user           User @relation(fields: [userId], references: [id])
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, itemId])
+}
+
+model CredentialSession {
+  id                  String @id @default(uuid())
+  userId              String
+  user                User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshHash         String @unique
+  previousRefreshHash String? @unique
+  previousValidUntil  DateTime?
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  createdAt           DateTime @default(now())
+  @@index([userId, expiresAt])
+}
+
+model PasswordResetToken {
+  id        String @id @default(uuid())
+  userId    String
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId])
+}
+
+model RateLimitBucket {
+  key       String @id
+  count     Int @default(1)
+  expiresAt DateTime
+  @@index([expiresAt])
 }

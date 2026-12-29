@@ -1,31 +1,42 @@
-version: '3.8'
-
+# Optional container deployment; public target is Vercel + Neon (no Docker required).
 services:
-  web:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=production
-      # This satisfies the requirement to link to postgres, though the app currently uses SQLite natively.
-      - DATABASE_URL=postgresql://procure_user:procure_pass@db:5432/procureflow
-    depends_on:
-      - db
-    restart: unless-stopped
-
   db:
-    image: postgres:15-alpine
-    ports:
-      - "5432:5432"
+    image: postgres:17-alpine
     environment:
-      POSTGRES_USER: procure_user
-      POSTGRES_PASSWORD: procure_pass
+      POSTGRES_USER: procureflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong database password}
       POSTGRES_DB: procureflow
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U procureflow -d procureflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  web:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://procureflow:${POSTGRES_PASSWORD}@db:5432/procureflow
+      DIRECT_URL: postgresql://procureflow:${POSTGRES_PASSWORD}@db:5432/procureflow
+      NEXTAUTH_URL: ${NEXTAUTH_URL:?Set the public HTTPS origin}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set a random secret}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMTP_EMAIL: ${SMTP_EMAIL:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
-
 volumes:
   pgdata:

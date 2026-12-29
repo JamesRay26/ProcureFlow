@@ -1,0 +1,13 @@
+.env*
+.git
+.data
+prisma/*.db*
+prisma/sqlite-legacy
+node_modules
+.next
+docs
+test-results
+playwright-report
+*.log
+*.tsbuildinfo
+*.pfbackup

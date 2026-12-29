@@ -1,8 +1,9 @@
 import prisma from '@/lib/prisma';
-import { ShieldCheck, Lock, Building2 } from 'lucide-react';
+import { roleLabel } from '@/lib/format';
+import { ShieldCheck, Lock } from 'lucide-react';
 
-export default async function AcceptInvitePage({ searchParams }: { searchParams: { token: string } }) {
-  const token = searchParams.token;
+export default async function AcceptInvitePage({ searchParams }: { searchParams: Promise<{ token: string }> }) {
+  const token = (await searchParams).token;
   
   if (!token) {
     return <ErrorState message="No invitation token provided." />;
@@ -30,7 +31,7 @@ export default async function AcceptInvitePage({ searchParams }: { searchParams:
           </div>
           <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Join Workspace</h1>
           <p className="text-slate-500 font-medium mt-2">
-            You've been invited to join <strong className="text-blue-600">{invitation.organization.name}</strong> as a <strong className="text-slate-900">{invitation.role}</strong>.
+            You have been invited to join <strong className="text-blue-600">{invitation.organization.name}</strong> as a <strong className="text-slate-900">{roleLabel(invitation.role)}</strong>.
           </p>
         </div>
 
@@ -38,20 +39,20 @@ export default async function AcceptInvitePage({ searchParams }: { searchParams:
           <input type="hidden" name="token" value={token} />
           
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Your Email</label>
-            <input type="email" value={invitation.email} disabled className="w-full px-4 py-3 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-500 cursor-not-allowed" />
+            <label htmlFor="invite-email" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Your Email</label>
+            <input id="invite-email" type="email" value={invitation.email} disabled className="w-full px-4 py-3 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-500 cursor-not-allowed" />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Full Name</label>
-            <input type="text" name="name" required placeholder="John Doe" className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-sm" />
+            <label htmlFor="invite-name" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Full Name</label>
+            <input id="invite-name" autoComplete="name" maxLength={100} type="text" name="name" required placeholder="John Doe" className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-sm" />
           </div>
           
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Create Password</label>
+            <label htmlFor="invite-password" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Password (existing password if already registered)</label>
             <div className="relative">
               <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input type="password" name="password" required placeholder="••••••••" className="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-sm" />
+              <input id="invite-password" type="password" name="password" required minLength={12} maxLength={72} placeholder="At least 12 characters" className="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-sm" />
             </div>
           </div>
 

@@ -3,10 +3,17 @@ name: CI Pipeline
 on:
   pull_request:
     branches: [ main ]
+  push:
+    branches: [ main ]
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+      DIRECT_URL: postgresql://unused:unused@localhost:5432/unused
+      NEXTAUTH_SECRET: ci-only-not-a-production-secret-32-characters
+      NEXTAUTH_URL: http://localhost:3001
 
     steps:
       - name: Checkout code
@@ -15,14 +22,38 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Linter
-        run: npm run lint
-
       - name: Run Unit Tests
         run: npm run test
+      - name: Lint
+        run: npm run lint
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Production build
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+          DIRECT_URL: postgresql://unused:unused@localhost:5432/unused
+          NEXTAUTH_SECRET: ci-only-not-a-production-secret-32-characters
+          NEXTAUTH_URL: http://localhost:3001
+      - name: Type check
+        run: npm run typecheck
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Production browser workflows and accessibility
+        run: npm run test:e2e
+      - name: Production HTTP checks
+        run: npm run smoke
+      - name: Encrypted backup and isolated PostgreSQL restore drill
+        run: npm run test:restore
+      - name: Preserve verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification
+          path: docs/verification

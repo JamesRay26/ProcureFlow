@@ -1,0 +1,13 @@
+{
+  "page": "/dashboard/inventory",
+  "date": "2026-12-29T16:08:10.150Z",
+  "lighthouse": "13.9.1",
+  "scores": {
+    "accessibility": 98,
+    "best-practices": 100
+  },
+  "failedAudits": [
+    "heading-order",
+    "label-content-name-mismatch"
+  ]
+}

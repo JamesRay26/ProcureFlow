@@ -1,0 +1,35 @@
+applied 20261207020000_postgresql_initial
+applied 20261207030000_integrity_guards
+applied 20261216000000_review_details_and_unit_cost
+🧹 Purging old database records for pristine presentation dataset...
+🌱 Seeding presentation-ready ProcureFlow Enterprise dataset...
+✅ Organization created: ProcureFlow Enterprise (1d07f8fe-0697-4f63-9d89-6af7e775724b)
+✅ Users created: 
+    - Admin: James Ray Gemilga (admin@procureflow.com)
+    - Manager: Danielle Kylle Espiritu (manager@procureflow.com)
+    - Staff: Jaylord Deloy (staff@procureflow.com)
+    - Auditor: Orlian Digap (auditor@procureflow.com)
+    - Associates: Sofia Rodriguez, Mark Kenneth Tan
+✅ 18 presentation items created across Hardware, Furniture, Electronics, Safety, and IT Infrastructure.
+✅ 10 Comprehensive Presentation Requests seeded:
+   - 3 APPROVED Shipments:
+     * #F0BBABB8 (AeroMesh Chairs) in-transit at Stop 2
+     * #E73A0B74 (Cisco Switches) in-transit at Stop 3
+     * #2200CB9A (APC Smart-UPS) delivered at Stop 4
+   - 3 PENDING Approvals (Desks, Server Racks, ThinkPad Docks) ready for manager approval
+   - 2 RETURNED for Revision (LaserJet Printers, Hazmat Spill Kits) ready for staff revision
+   - 2 REJECTED with Reason (4K Monitors, Fiber Patch Cables) ready for auditor inspection
+   - 3 Unrequested Low-Stock Items (Scanner Terminal, Kevlar Gloves, Boardroom Table) ready for 1-Click Auto Restock demo
+🎉 Expanded presentation dataset seeded successfully and ready for defense!
+
+ RUN  v5.1.2 /home/claude/app
+
+
+ Test Files  6 passed (6)
+      Tests  68 passed (68)
+   Start at  00:13:20
+   Duration  10.30s (tests 86%, import 9%, environment 4%, transform 2%)
+
+    Isolate  6 workers spawned · ~175ms startup each (spawn + environment, per file)
+             at least ~876ms faster with isolate: false — reuses workers across files instead of one per file
+

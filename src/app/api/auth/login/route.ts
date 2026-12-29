@@ -1,40 +1,31 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import prisma from '@/lib/prisma';
-import { cookies } from 'next/headers';
+import { loginSchema } from '@/lib/validations';
+import { issueCredentialSession } from '@/lib/credential-sessions';
+import { protectFormRequest, rateLimit, readForm, limitRequest, refundAttempt, ipKey } from '@/lib/request-security';
 
 export async function POST(request: Request) {
+  const denied = protectFormRequest(request);
+  if (denied) return denied;
+  const redirect = (error: string) => NextResponse.redirect(new URL(`/?error=${error}`, process.env.NEXTAUTH_URL || request.url), 303);
   try {
-    const formData = await request.formData();
-    const email = formData.get('email') as string;
-    const password = formData.get('password') as string;
-
-    if (!email || !password) {
-      return NextResponse.redirect(new URL('/?error=missing_fields', request.url));
-    }
-
-    // Find User
+    if (!await limitRequest(request, 'login')) return redirect('rate_limited');
+    const form = await readForm(request);
+    const parsed = loginSchema.safeParse(Object.fromEntries(form));
+    if (!parsed.success) return redirect('missing_fields');
+    const { email, password } = parsed.data;
+    if (!await rateLimit(`login:${email}`)) return redirect('rate_limited');
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return NextResponse.redirect(new URL('/?error=invalid_credentials', request.url));
-    }
-
-    // Verify Password
-    const isValid = await bcrypt.compare(password, user.passwordHash);
-    if (!isValid) {
-      return NextResponse.redirect(new URL('/?error=invalid_credentials', request.url));
-    }
-
-    // Redirect to dashboard on success
-    const response = NextResponse.redirect(new URL('/dashboard', request.url), 303);
-    response.cookies.set('session_user', user.id, { httpOnly: true });
-    if (user.organizationId) {
-      response.cookies.set('session_org', user.organizationId, { httpOnly: true });
-    }
+    // Perform the same expensive KDF even for an unknown email.
+    const valid = await bcrypt.compare(password, user?.passwordHash || '$2b$12$C6UzMDM.H6dfI/f/IKcEe.5dt7vZhxNUDc41h6vDw6mjNBMnz2eSe');
+    if (!user || !valid) return redirect('invalid_credentials');
+    const response = NextResponse.redirect(new URL('/dashboard', process.env.NEXTAUTH_URL || request.url), 303);
+    await issueCredentialSession(response, user.id);
+    await Promise.all([refundAttempt(`login:${email}`), refundAttempt(ipKey(request, 'login'))]);
     return response;
-
   } catch (error) {
-    console.error("Login Error:", error);
-    return NextResponse.redirect(new URL('/?error=server_error', request.url));
+    console.error('Login failed', error instanceof Error ? error.name : 'UnknownError');
+    return redirect('server_error');
   }
 }

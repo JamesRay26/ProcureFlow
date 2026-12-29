@@ -1,0 +1,18 @@
+{
+  "timestamp": "2026-12-16T00:18:50.776Z",
+  "checks": [
+    "Wrong decryption key rejected",
+    "organization: all records and values preserved",
+    "invitation: all records and values preserved",
+    "inventoryItem: all records and values preserved",
+    "request: all records and values preserved",
+    "auditLog: all records and values preserved",
+    "shipmentScan: all records and values preserved",
+    "inventoryAllocation: all records and values preserved",
+    "All user records restored; OAuth auth versions incremented",
+    "Nonempty target refused without overwriting data",
+    "Audit immutability trigger remains active after restore"
+  ],
+  "result": "passed",
+  "scope": "Isolated PostgreSQL; not a Neon provider-level disaster recovery certification"
+}
