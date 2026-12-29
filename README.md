@@ -49,7 +49,7 @@ No production demo accounts or default passwords are created. `prisma/seed.ts` i
 ## Documentation
 - [Vercel + Neon setup and launch](docs/DEPLOY-VERCEL.md)
 - [Template-aligned software documentation and manual](docs/SOFTWARE-DOCUMENTATION-AND-USER-MANUAL.md)
-- [Word manual](docs/ProcureFlow-Software-Documentation-and-User-Manual.docx)
+- [Documentation and user manual (Word)](<docs/ProcureFlow Software Documentation and User Manual.docx>) and [PDF](<docs/ProcureFlow Software Documentation and User Manual.pdf>)
 - [Verification](docs/verification/SUMMARY.md)
 - [Release gates](docs/RELEASE-CHECKLIST.md)
 

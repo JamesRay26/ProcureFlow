@@ -55,3 +55,11 @@ Feature: Safe outbound allocation
     When audit persistence fails during a 30-unit allocation
     Then available stock remains 100
     And no allocation record is committed
+
+Feature: Separation of duties
+  # FR-104, TC-RBAC-05
+  Scenario: A manager cannot approve their own request
+    Given a procurement manager created a pending request
+    When the same manager attempts to approve it
+    Then the approval is denied
+    And the request remains PENDING for another procurement manager

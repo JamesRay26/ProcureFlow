@@ -1,0 +1,12 @@
+{
+  "page": "/dashboard/requests/new",
+  "date": "2026-12-29T16:08:23.529Z",
+  "lighthouse": "13.9.1",
+  "scores": {
+    "accessibility": 100,
+    "best-practices": 100
+  },
+  "failedAudits": [
+    "label-content-name-mismatch"
+  ]
+}

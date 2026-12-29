@@ -1,0 +1,13 @@
+{
+  "page": "/dashboard/requests",
+  "date": "2026-12-29T16:08:16.931Z",
+  "lighthouse": "13.9.1",
+  "scores": {
+    "accessibility": 100,
+    "best-practices": 100
+  },
+  "failedAudits": [
+    "label-content-name-mismatch",
+    "td-has-header"
+  ]
+}

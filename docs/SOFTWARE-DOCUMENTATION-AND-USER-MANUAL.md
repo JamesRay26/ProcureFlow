@@ -1,11 +1,11 @@
 # ProcureFlow Enterprise
 ## Full-Stack Software Documentation and End-User Manual
 
-Course: CS490 — Web Systems and Full Stack Engineering. Client: Genevieve Moreau, VP of Global Supply Chains. Agency: ProcureFlow project team. Updated: 16 December 2026.
+Course: CS490 — Web Systems and Full Stack Engineering. Client: Genevieve Moreau, VP of Global Supply Chains. Agency: ProcureFlow project team. Updated: 30 December 2026.
 
-This document follows the supplied Word template: Parts I–V, Chapters 1–15 and Appendices A–B. It records actual implementation and evidence rather than substituting the template's example technologies for existing code. The source attachment is unchanged.
+The full submission copy is `ProcureFlow Software Documentation and User Manual.docx` in this folder. This Markdown file is the short reference version.
 
-**Release status: PostgreSQL/Vercel release candidate; not yet deployed or live-accepted.** The assigned destination is https://procureflow-enterprise-one.vercel.app. Neon connection, transactional email, initial real administrator and hosted acceptance remain owner-assisted deployment steps. See `DEPLOY-VERCEL.md` and `RELEASE-CHECKLIST.md`. Local test results are not a hosting SLA, penetration-test certification or blanket WCAG certification.
+**Release status: live in production since 29 December 2026** at https://procureflow-enterprise-one.vercel.app (Vercel Singapore + Neon PostgreSQL, commit 2930efe). Migrations were applied and the first administrator was created during the production build. Google sign-in works on the live site. Local test results are not a hosting SLA, penetration-test certification or blanket WCAG certification.
 
 # PART I: SYSTEM OVERVIEW & AGENCY GOVERNANCE
 
@@ -201,7 +201,7 @@ The PR template covers requirements, behavior, verification, tenant/role/ownersh
 
 ## Chapter 9: Unit & Integration Testing Architecture
 ### 9.1 Component/Interaction Testing
-Vitest covers server actions, schema/security helpers and identity lifecycle. Playwright executes actual Chromium forms, navigation, role pages, CSV downloads, session expiry/renewal/logout, manager decisions, physical stock allocation and scanner replay. Axe analyzes covered rendered pages. React Testing Library/custom-hook isolation is not installed, and no such coverage is claimed.
+Vitest covers server actions, schema/security helpers and identity lifecycle. Playwright executes actual Chromium forms, navigation, role pages, CSV downloads, session expiry/renewal/logout, manager decisions, physical stock allocation and scanner replay. Axe analyzes covered rendered pages. React Testing Library covers six components and the theme hook in isolation (11 tests).
 
 ### 9.2 Route Handler & Schema Boundary Testing
 Production HTTP checks start a built server against an isolated PostgreSQL database. They cover four-role login/pages, forged raw-ID rejection, bad origin, invalid credentials, secure cookie flags, team guards, CSV, registration policy test setup, logout, headers and unavailable email behavior. Identity tests exercise real reset/refresh handlers with a mocked mail transport, checking replay, expiry, password changes, session revocation, generic recovery responses, streamed payload bounds and shared counter concurrency. No test sends real email or authenticates a live Google user.
@@ -256,7 +256,7 @@ Use email/password or configured Google sign-in. Google must match an existing v
 | View current workspace inventory/requests/tracking/audit | Yes | Yes | Yes | Yes |
 | Create inventory/restocking requests | Yes | Yes | No | Yes |
 | Edit pending/returned request | Original requester only | Original requester only | No | Original requester only |
-| Approve/reject/return | No | Yes | No | No |
+| Approve/reject/return | No | Yes, except own requests | No | No |
 | Allocate available stock | No | Yes | No | No |
 | Scan approved shipments | Yes | Yes | No | Yes |
 | Invite/manage members and workspace name | No | No | No | Yes |
@@ -297,6 +297,8 @@ PENDING needs a manager; RETURNED requires correction; REJECTED is a final decis
 
 ## Chapter 15: Troubleshooting & Maintenance
 ### 15.1 FAQ
+**Why can I not approve my own request?** Separation of duties: another Procurement Manager must approve it.
+
 **Why can Admin not approve?** Procurement decisions require the Manager role: deliberate separation of duties.
 
 **Why is approved stock unavailable?** The shipment is not received; only final receipt increases physical stock.
@@ -354,13 +356,13 @@ These are covered routes/states, not proof that every page/theme/browser is full
 
 ## Appendix B: Site Information & Metadata
 ### B.1 Environment Metadata
-Local: http://localhost:3001. Target: https://procureflow-enterprise-one.vercel.app. The Vercel project exists/configuration is stored; successful public deployment and live acceptance are still pending. Node 22/Next.js run in Vercel's Singapore region; Neon must be connected separately. Docker remains an optional unverified alternative and is not a blocker for this chosen platform.
+Local: http://localhost:3001. Production: https://procureflow-enterprise-one.vercel.app, deployed 29 December 2026 on Vercel (Singapore) with Neon PostgreSQL Free (Singapore), database procureflow-production. Docker remains an optional unverified alternative and is not a blocker for this chosen platform.
 
 ### B.2 Technology Catalog
 Exact resolved direct package versions are appended from package-lock.json to the Word export. Principal technologies: Next.js 15.5.29, React 18, Prisma 5.22, PostgreSQL, Tailwind 3, NextAuth 4, Zod 4, bcryptjs 3, nodemailer 10.6.4, Leaflet, Vitest, Playwright and axe. Native embedded PostgreSQL is development/test tooling only, not the hosted database. Production and full-development audit reports are separate; rescan before every release.
 
 ### B.3 Agency Directory & Sign-off
-Agency: Danielle Kylle Espiritu, James Ray Gemilga, Jaylord Deloy and Orlian Digap. Client: Genevieve Moreau. Repository remote: https://github.com/JamesRay26/ProcureFlow.git. Real deployment administrator email/organization are awaiting owner confirmation; do not substitute fixture identities. PM/client/peer/instructor sign-offs and hosted operational acceptance remain pending, not filled with invented names/dates.
+Agency: Danielle Kylle Espiritu, James Ray Gemilga, Jaylord Deloy and Orlian Digap. Client: Genevieve Moreau. Repository remote: https://github.com/JamesRay26/ProcureFlow.git. Production administrator: James Ray Gemilga (jamesraygemilga26@gmail.com), organization ProcureFlow Enterprise. PM/client/peer/instructor sign-offs and hosted operational acceptance remain pending, not filled with invented names/dates.
 
 ## Source Appendices (Word Export)
 Run `python scripts/export_documentation.py` to regenerate the styled DOCX without changing the supplied original template. It appends the complete schema, environment example, token/singleton implementations, package catalog, acceptance specs, release/deployment guide and actual screenshot catalog. No secret values are read into the manual.
